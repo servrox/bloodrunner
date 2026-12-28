@@ -1,0 +1,61 @@
+name: Native qualification
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: python3 -B apps/bloodrunner/tests/test_compare.py
+      - name: Check, test and build with Blood 0.0.25
+        run: |
+          curl -fsSL --retry 2 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o "$RUNNER_TEMP/blood.tar.gz"
+          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
+          mkdir "$RUNNER_TEMP/compiler"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/compiler"
+          export PATH="$RUNNER_TEMP/compiler:$PATH"
+          apps/bloodrunner/scripts/build.sh linux
+
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: apps/bloodrunner
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build Windows binaries with Blood 0.0.25
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $zip = "$env:RUNNER_TEMP/blood.zip"
+          curl.exe -fsSL --retry 2 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-windows-x86_64.zip -o $zip
+          if ((Get-FileHash $zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Compiler checksum mismatch' }
+          $dir = "$env:RUNNER_TEMP/compiler"
+          Expand-Archive $zip $dir
+          $blood = (Get-ChildItem $dir -Recurse -Filter blood.exe -File -ErrorAction Stop | Select-Object -First 1).FullName
+          $env:BLOOD_TOOLCHAIN = 'local'
+          $env:BLOOD_OFFLINE = '1'
+          & $blood --version
+          & $blood --db "$env:RUNNER_TEMP/app-db" build bloodrunner.main --dev -o "$PWD/bloodrunner.exe"
+          Push-Location tests/fixture
+          & $blood --db "$env:RUNNER_TEMP/fixture-db" build fixture.main --dev -o "$PWD/bloodrunner-fixture.exe"
+          Pop-Location
+      - name: Validate offline chat and measurement contracts
+        run: |
+          ./tests/chat-contract.ps1
+          ./tests/measurement-contract.ps1
+      - name: Exercise process ownership without a GPU
+        run: |
+          ./tests/native-lifecycle.ps1 -Bloodrunner "$PWD/bloodrunner.exe" -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/fixture run"

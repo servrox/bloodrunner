@@ -13,6 +13,7 @@ ARCHIVE = "bloodrunner-windows-x64.zip"
 FILES = (
     "probe.cmd",
     "scripts/start-windows.ps1",
+    "tests/check-chat.ps1",
     "tests/live-smoke.ps1",
     "tests/native-lifecycle.ps1",
     "licenses/llama-blood-MIT.txt",
