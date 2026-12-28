@@ -28,3 +28,27 @@ The [Windows launcher](../scripts/start-windows.ps1) sizes the expert cache from
 ### Connecting a local client
 
 The upstream Linux/WSL example uses port 8080. For the [Windows workflow](../../../docs/quickstart.md#run-a-model), omit `-Smoke` for an interactive session and copy the full loopback URL ending in `/v1` from `READY`. Select `qwen4-35b-a3b-uncensored` and match the reported `CTX`. Use a disposable client profile and keep external tools disabled during qualification. A local inference endpoint does not restrict where an agent’s tools can send data.
+
+## Manual Windows measurement
+
+Use the source checkout with PowerShell 7.4 or newer. First qualify real chat, streaming, tools, shutdown and one local client. Obtain a separate idle window of at most ten minutes. Keep a single absolute deadline across all runs in that window. Stop if another workload appears. Never start multiple engines together.
+
+1. Prepare one candidate at a time with the same two verified shards, model alias, CUDA runtime, context, KV type, cache allocation, draft limit, threads and batches. Record the actual command, source revisions, binary and shard digests, tuning flags and free memory in a private run directory. Keep the supervisor alive without smoke mode for the Bloodrunner run. For a direct server, verify the listener owner independently.
+2. Set the variables below from that run. Use the actual engine PID and a fresh output directory. Set the revision to the full candidate commit. The labels identify operator-selected runs. The script does not launch, reconfigure or stop a server.
+3. Run from apps/bloodrunner. Choose the same depth for all three candidates. The default is 2,048 input tokens. Other depths are 32,000, 64,000 and 256,000 when capacity permits.
+
+~~~powershell
+./scripts/benchmark.ps1 -Candidate bloodrunner -Port $port -ExpectedPid $enginePid -Context 32768 -Revision $revision -RunRoot $newReportDirectory -IdleUntil $approvedDeadline
+~~~
+
+Stop the owned server after each run. Check exit status, PID, listener and free VRAM before starting another. Use the same command with the stock and patched labels on their respective endpoints. If the stock build lacks a required flag or timing field, record that limitation and leave the comparison incomplete.
+
+Each run uses one warmup and three measured greedy completions of 128 tokens on a repeated synthetic prompt. The client times the first streamed token ID and the whole response. The engine supplies prefill and decode rates. Missing draft counts mean unknown acceptance. GPU readings and engine working sets are boundary snapshots, so they cannot establish peak usage. An expired deadline cancels HTTP work. Server lifetime is controlled separately by the launcher.
+
+After checking the recorded settings, generate a Markdown table with Python 3 on the analysis host.
+
+~~~sh
+python3 scripts/compare.py stock/result.json patched/result.json bloodrunner/result.json
+~~~
+
+The comparison rejects changed token sequences, different hardware or driver identifiers, and different engine hashes for the patched and supervised pair. Identical outputs on this synthetic workload do not establish answer quality. Keep reports outside Git.

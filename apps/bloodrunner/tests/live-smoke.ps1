@@ -1,6 +1,7 @@
 param([Parameter(Mandatory)][int]$Port,[Parameter(Mandatory)][int]$ExpectedPid,
       [Parameter(Mandatory)][int]$Context,[Parameter(Mandatory)][string]$RunRoot)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'check-chat.ps1')
 if($Port -le 0 -or $Port -gt 65535 -or $Port -in @(1337,18089)){throw 'Reserved/invalid port'}
 $listener=Get-NetTCPConnection -LocalPort $Port -State Listen|Select-Object -First 1
 if($listener.OwningProcess -ne $ExpectedPid){throw 'Endpoint not owned by expected child'}
@@ -24,20 +25,16 @@ function Post-Chat([string]$label,[hashtable]$request){
 }
 $req=@{model=$model;messages=@(@{role='user';content='Reply with just OK. /no_think'});max_tokens=80;temperature=0;chat_template_kwargs=@{enable_thinking=$false}}
 $answer=(Post-Chat 'plain' $req)|ConvertFrom-Json
-if([string]::IsNullOrWhiteSpace($answer.choices[0].message.content)){throw 'Empty chat answer'}
+Assert-Reply $answer
 Write-Output 'CHAT_OK'
 $req.stream=$true
 $sse=Post-Chat 'stream' $req
-$events=@($sse -split "`n" | Where-Object {$_ -like 'data: *'})
-if(!$events -or $events[-1] -ne 'data: [DONE]'){throw 'Missing SSE completion'}
-$tokens=@($events|Where-Object {$_ -ne 'data: [DONE]'}|ForEach-Object {($_.Substring(6)|ConvertFrom-Json).choices[0].delta.content}|Where-Object {$_})
-if(!$tokens){throw 'No streamed content'}
+Assert-Stream $sse
 Write-Output 'STREAM_OK'
 $req.stream=$false
 $req.messages=@(@{role='user';content='Call ping with value 7.'})
 $req.tools=@(@{type='function';function=@{name='ping';description='Return the value';parameters=@{type='object';properties=@{value=@{type='integer'}};required=@('value')}}})
 $req.tool_choice='required'
 $answer=(Post-Chat 'tool' $req)|ConvertFrom-Json
-$fn=$answer.choices[0].message.tool_calls[0].function
-if($fn.name -ne 'ping' -or ($fn.arguments|ConvertFrom-Json).value -ne 7){throw 'Tool arguments mismatch'}
+Assert-Ping $answer
 Write-Output 'TOOL_OK'

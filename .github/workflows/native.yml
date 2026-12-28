@@ -15,6 +15,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: python3 -B apps/bloodrunner/tests/test_compare.py
       - name: Check, test and build with Blood 0.0.25
         run: |
           curl -fsSL --retry 2 https://github.com/anomalyco/blood/releases/download/v0.0.25/blood-0.0.25-linux-x86_64.tar.gz -o "$RUNNER_TEMP/blood.tar.gz"
@@ -51,6 +52,10 @@ jobs:
           Push-Location tests/fixture
           & $blood --db "$env:RUNNER_TEMP/fixture-db" build fixture.main --dev -o "$PWD/bloodrunner-fixture.exe"
           Pop-Location
+      - name: Validate offline chat and measurement contracts
+        run: |
+          ./tests/chat-contract.ps1
+          ./tests/measurement-contract.ps1
       - name: Exercise process ownership without a GPU
         run: |
           ./tests/native-lifecycle.ps1 -Bloodrunner "$PWD/bloodrunner.exe" -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/fixture run"

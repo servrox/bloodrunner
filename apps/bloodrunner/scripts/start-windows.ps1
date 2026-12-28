@@ -35,9 +35,13 @@ try {
   $owned=$mutex.WaitOne(0)
   if(!$owned){throw 'Another Bloodrunner inference run owns the session mutex.'}
   $free=Ensure-FreeGpu
+  $EngineRoot=(Resolve-Path -LiteralPath $EngineRoot).Path
+  $Bloodrunner=(Resolve-Path -LiteralPath $Bloodrunner).Path
+  $RunRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunRoot)
   $exe=Join-Path $EngineRoot 'build\bin\llama-server.exe'
-  $weights=Join-Path $EngineRoot 'weights\Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00001-of-00002.gguf'
-  $second=$weights.Replace('00001-of-','00002-of-')
+  $weightsDir=Join-Path $EngineRoot 'weights'
+  $weights=Join-Path $weightsDir 'Qwen4-35B-A3B-Uncensored-Heretic-v3-UD-IQ4_XS-00001-of-00002.gguf'
+  $second=Join-Path $weightsDir ([IO.Path]::GetFileName($weights).Replace('00001-of-','00002-of-'))
   $vocab=Join-Path $EngineRoot 'presets\rtx-3060\draft_vocab.txt'
   $cuda=Join-Path $EngineRoot 'cuda-12.9.1\bin'
   $curl=Join-Path $env:SystemRoot 'System32\curl.exe'
@@ -49,6 +53,9 @@ try {
   for($i=0;$i -lt 2;$i++){
     if((Get-FileHash -LiteralPath $shards[$i] -Algorithm SHA256).Hash -ne $expected[$i]){throw "Shard $($i+1) SHA-256 mismatch"}
     Write-Output "Shard $($i+1) verified"
+  }
+  if((Get-FileHash -LiteralPath $exe).Hash -ne '5BAE72F3D17980B7FF81C7EAA166C20B0CF627B358363987F178DEF91229B70D'){
+    Write-Warning 'Engine differs from the original Windows reference. Record the actual binary hash before comparing builds.'
   }
   $free=Ensure-FreeGpu
   $cache=Cache-For $free
@@ -92,7 +99,7 @@ try {
           if($effective -ne $Context -or $port -in @(1337,18089)){throw 'Invalid readiness evidence'}
           $listener=Get-NetTCPConnection -LocalPort $port -State Listen | Select-Object -First 1
           if($listener.OwningProcess -ne $childPid -or (Get-Process -Id $childPid).Path -ne $exe){throw 'Unexpected listener/child identity'}
-          Write-Output "READY http://127.0.0.1:$port/v1 PID=$childPid CTX=$effective ; stop file: $stop"
+          Write-Output "READY http://127.0.0.1:$port/v1 PID=$childPid MODEL=qwen4-35b-a3b-uncensored CTX=$effective ; stop file: $stop"
           $ready=$true
           if($Smoke){
             & (Join-Path $PSScriptRoot '..\tests\live-smoke.ps1') -Port $port -ExpectedPid $childPid -Context $Context -RunRoot $RunRoot
@@ -111,7 +118,15 @@ try {
     $process.Refresh()
     if($process.ExitCode -eq 0){
       if($Smoke -and !$ready){throw 'Cancelled before smoke acceptance'}
-      Write-Output (Get-Content -LiteralPath $stdout -Raw)
+      $output=Get-Content -LiteralPath $stdout -Raw
+      if($ready){
+        if($output -notmatch "(?m)^STOPPED PID=$childPid PORT=$port\r?$" -or
+           (Get-Process -Id $childPid -ErrorAction SilentlyContinue) -or
+           (Get-NetTCPConnection -State Listen -ErrorAction Stop | Where-Object LocalPort -eq $port)){
+          throw 'Shutdown evidence missing or owned child/listener still present'
+        }
+      }
+      Write-Output $output
       return
     }
     if($ready -or (Test-Path -LiteralPath $stop) -or $attempt -eq 3 -or $cache -le 512 -or !(Select-String -Quiet -LiteralPath $stderr -Pattern 'out of memory|failed to allocate|could not allocate')){

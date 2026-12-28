@@ -38,6 +38,7 @@ def main():
         "probe.cmd": (app / "probe.cmd").read_bytes(),
         "QUICKSTART.md": quickstart.encode("utf-8"),
         "scripts/start-windows.ps1": (app / "scripts/start-windows.ps1").read_bytes(),
+        "tests/check-chat.ps1": (app / "tests/check-chat.ps1").read_bytes(),
         "tests/live-smoke.ps1": (app / "tests/live-smoke.ps1").read_bytes(),
         "tests/native-lifecycle.ps1": (app / "tests/native-lifecycle.ps1").read_bytes(),
     }
