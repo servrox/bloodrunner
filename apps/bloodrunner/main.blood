@@ -1,0 +1,56 @@
+namespace bloodrunner
+
+extern service CudaProbe {
+    fn add(a: [u32], b: [u32], mut output: [u32], mut caps: [u32]) -> i32 = "br_cuda_add";
+}
+
+pub fn expected(i: u32) -> u32 { i * 4u32 + 11u32 }
+
+pub fn cuda_probe() needs { CudaProbe, std.sys.Stdio } fails { std.sys.IoError } {
+    let a = Vec.with_capacity<u32>(32)
+    let b = Vec.with_capacity<u32>(32)
+    let output = Vec.filled<u32>(32, 0)
+    let caps = Vec.filled<u32>(2, 0)
+    for i in 0u32..32u32 {
+        a.push(i * 3u32)
+        b.push(i + 11u32)
+    }
+    let code = CudaProbe.add(a.view_of(), b.view_of(), mut output.items.slice_mut(0,32), mut caps.items.slice_mut(0,2))
+    if code != 0i32 {
+        std.sys.Stdio.eprintln("CUDA probe failed with result $code")
+        fail std.sys.io(.Invalid, "CUDA driver/kernel probe")
+    }
+    for i in 0u32..32u32 {
+        if output[i.to_u64()] != expected(i) {
+            fail std.sys.io(.Invalid, "CUDA result does not match CPU")
+        }
+    }
+    let major = caps[0]
+    let minor = caps[1]
+    std.sys.Stdio.write_out(std.bytes.of_str("CUDA_OK SM=$major.$minor WORDS=32 CPU_MATCH=true\n"))?
+}
+
+test "CPU expected values" {
+    assert expected(0u32) == 11u32
+    assert expected(31u32) == 135u32
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow, std.json.Bad } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        if args.len() == 1u64 && args[0] == "cuda-probe" {
+            provide { CudaProbe } { cuda_probe()? }
+            return
+        }
+        if args.len() != 10u64 || args[0] != "serve" {
+            std.sys.Stdio.eprintln("Usage: bloodrunner cuda-probe | serve EXE MODEL CWD CURL STOP_FILE CONTEXT CACHE_MIB READY_SECONDS HOLD_SECONDS")
+            fail std.Malformed { at: 0 }
+        }
+        supervise(ServeConfig {
+            exe: args[1].clone(), weights: args[2].clone(), cwd: args[3].clone(),
+            curl: args[4].clone(), stop_file: args[5].clone(),
+            ctx: std.num.parse_u64(args[6])?, cache: std.num.parse_u64(args[7])?,
+            ready_seconds: std.num.parse_u64(args[8])?, hold_seconds: std.num.parse_u64(args[9])?
+        })?
+    }
+}
