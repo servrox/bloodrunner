@@ -1,28 +1,74 @@
-# Bloodrunner
+<div align="center">
 
-A high-performance local inference engine in development, written in [Blood](https://github.com/anomalyco/blood). The first milestone is a native Blood supervisor around a reproducibly pinned CUDA llama.cpp backend, not yet a full rewrite.
+# BLOODRUNNER
 
-## Monorepo
+**Local inference. Native execution. Measured performance.**
 
-| Component | Purpose |
-| --- | --- |
-| [packages/llama-cpp-patched](packages/llama-cpp-patched/) | Reproducible reference engine: upstream revision, MSVC/CUDA patch, native build settings and attribution. |
-| [apps/bloodrunner](apps/bloodrunner/) | Native Blood application and incremental engine replacement; currently supervises the pinned llama-server. |
-| [apps/site](apps/site/) | Future independent static project site; no framework or deployment dependency in the inference path. |
+[Download Windows preview](https://github.com/servrox/bloodrunner/releases) · [Quickstart](docs/quickstart.md) · [Benchmarks](apps/bloodrunner/docs/comparison.md) · [Build from source](apps/bloodrunner/README.md)
 
-```mermaid
-flowchart LR
-  Client[OpenAI-compatible clients] -->|local API| Baseline[Patched llama.cpp reference]
-  Blood[Bloodrunner] -->|owned lifecycle| Baseline
-  Blood -->|later parity-gated components| Native[Native Blood inference]
-  Evidence[Versioned test contracts and results] --> Baseline
-  Evidence --> Native
+`Windows x64`  ·  `CUDA / NVIDIA`  ·  `Blood 0.0.25`  ·  `Experimental`
+
+</div>
+
+Bloodrunner is an experimental inference-engine project built in [Blood](https://github.com/anomalyco/blood). The goal is to make local LLM workloads fast and predictable without discarding the kernels that already work. Today, the native Blood executable supervises a pinned, patched llama.cpp engine. Individual components will move into Blood only when tests and paired benchmarks justify the rewrite.
+
+## Try it in 30 seconds
+
+1. Download `bloodrunner.exe` from [Releases](https://github.com/servrox/bloodrunner/releases).
+2. Open PowerShell in the download folder.
+3. Run:
+
+```powershell
+.\bloodrunner.exe cuda-probe
 ```
 
-## Current evidence
+On our RTX 4070, the result was:
 
-Native Windows x64 build and real RTX 4070 CUDA ABI probe matched all 32 CPU results; six Blood unit and four synthetic native lifecycle tests passed. Actual model loading, chat, streaming, tool calls, client acceptance and performance benchmarks are **not yet qualified** for Bloodrunner. No speed claim is made from the fixture.
+```text
+CUDA_OK SM=8.9 WORDS=32 CPU_MATCH=true
+```
 
-Start with [the prototype build instructions](apps/bloodrunner/README.md) and [the pinned baseline](packages/llama-cpp-patched/README.md). See [architecture](docs/architecture.md), [engineering setup](docs/setup-prompt.md) and the [benchmark protocol](apps/bloodrunner/docs/comparison.md).
+No compiler, Python, GGUF, or inference engine is required for this probe. Windows x64, a compatible NVIDIA driver, and the Microsoft Visual C++ x64 runtime are required. The preview ZIP also contains a double-click probe launcher and a synthetic lifecycle demo. This is a GPU correctness smoke test, **not an LLM inference benchmark**.
 
-Weights, private configuration, credentials, personal logs and generated binaries do not belong in Git. Upstream components retain their original licenses; the project-level distribution license is pending owner selection.
+## Run a model
+
+Have an existing compatible patched llama-server and matching model? See the [two-step model quickstart](docs/quickstart.md#run-a-model). Bloodrunner checks the GPU and model identity, starts only its own server, reports a local OpenAI-compatible endpoint, and owns cleanup.
+
+```text
+Client (Pi, Hermes, any OpenAI-compatible client)
+                |
+          local HTTP API
+                |
+       pinned llama-server + CUDA
+                ^
+       Bloodrunner supervisor
+```
+
+Model weights and CUDA runtime libraries are not bundled. The preview does not claim standalone model inference.
+
+## What works today
+
+| Capability | Status |
+|:--|:--|
+| Native Windows x64 executable | Verified |
+| RTX 4070 CUDA arithmetic | 32/32 exact CPU matches |
+| Blood unit tests | 6/6 passed |
+| Native synthetic start, stop, restart, failure and cancellation | 4/4 scenarios passed |
+| Linux x64 build | Verified |
+| Real model, chat, streaming and tool calls through Bloodrunner | Pending |
+| Measurement against the patched reference | Pending |
+
+The reference is [sudoingX's patched llama.cpp](packages/llama-cpp-patched/README.md), pinned to an exact revision with reproducible MSVC fixes. Its upstream [Qwen4 MTP experiments](https://github.com/sudoingX/qwen4-35b-mtp/tree/649abf0c5b60149034f8558efc8561bd0c250afc) motivate our benchmark design, not our performance claims. See [the comparison protocol](apps/bloodrunner/docs/comparison.md) for controlled A/B testing.
+
+## Repository
+
+| Path | Purpose |
+|:--|:--|
+| [apps/bloodrunner](apps/bloodrunner/) | Native Blood application and tests |
+| [packages/llama-cpp-patched](packages/llama-cpp-patched/) | Reproducible, pinned reference engine and patch series |
+| [apps/site](apps/site/) | Future independent project website |
+| [docs](docs/) | Quickstart, architecture, development decisions |
+
+[Architecture](docs/architecture.md) · [Engineering setup](docs/setup-prompt.md) · [Reuse and attribution](apps/bloodrunner/docs/reuse.md)
+
+Early prototype, not production-ready. No performance number is attributed to Bloodrunner before real matched-model measurements. No weights, credentials, private configuration or binaries are committed to Git. Third-party components retain their original licenses; the project-level distribution license is pending.
