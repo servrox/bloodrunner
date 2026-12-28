@@ -21,9 +21,7 @@ jobs:
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c -
           mkdir "$RUNNER_TEMP/compiler"
           tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/compiler"
-          compiler=$(find "$RUNNER_TEMP/compiler" -path '*/bin/blood' -print -quit)
-          test -x "$compiler"
-          export PATH="$(dirname "$compiler"):$PATH"
+          export PATH="$RUNNER_TEMP/compiler:$PATH"
           apps/bloodrunner/scripts/build.sh linux
 
   windows:
@@ -55,4 +53,4 @@ jobs:
           Pop-Location
       - name: Exercise process ownership without a GPU
         run: |
-          ./tests/native-lifecycle.ps1 -Bloodrunner "$PWD/bloodrunner.exe" -Fixture "$PWD/tests/fixture/bloodrunner-fixture.exe" -RunRoot "$env:RUNNER_TEMP/fixture run"
+          ./tests/native-lifecycle.ps1 -Bloodrunner "$PWD/bloodrunner.exe" -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/fixture run"
