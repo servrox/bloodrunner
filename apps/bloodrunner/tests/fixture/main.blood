@@ -1,0 +1,50 @@
+namespace fixture
+
+priv fn option(args: Vec<str>, name: str) -> str {
+    let i: u64 = 0
+    while i + 1u64 < args.len() {
+        if args[i] == name { return args[i+1u64].clone() }
+        i = i + 1u64
+    }
+    ""
+}
+
+// Test-only server. It never runs inference or uses a GPU.
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let port_number = std.num.parse_u64(option(args, "--port"))?
+        if port_number == 0u64 || port_number > 65535u64 { fail std.Malformed { at: 0 } }
+        let port = port_number.to_u16()
+        let model = option(args, "-m")
+        let alias = option(args, "-a")
+        let ctx = std.num.parse_u64(option(args, "-c"))?
+        if model.ends_with("fail.gguf") {
+            std.sys.Process.exit(7)
+            return
+        }
+        if model.ends_with("hang.gguf") {
+            std.sys.Clock.sleep(std.time.Duration { ns: 60000000000i64 })
+            return
+        }
+        let listener = std.sys.Net.listen(std.sys.SocketAddr.localhost(port), std.sys.ListenOptions { reuse_addr: false })?
+        errdefer std.sys.Net.close(move listener) ?? ()
+        std.sys.Stdio.eprintln("fixture listening on http://localhost:$port")
+        loop {
+            let client = std.sys.Net.accept(listener)?
+            let request = std.bytes.Bytes.new()
+            let text = try {
+                let _ = std.sys.Net.recv_upto(client, mut request, 8192u64)?
+                request.to_str()?
+            } catch { e => { std.sys.Net.close(move client) ?? (); fail e } }
+            let body = if text.starts_with("GET /health ") { "{\"status\":\"ok\"}" }
+            else if text.starts_with("GET /v1/models ") { "{\"data\":[{\"id\":\"$alias\"}]}" }
+            else if text.starts_with("GET /props ") { "{\"default_generation_settings\":{\"n_ctx\":$ctx}}" }
+            else { "{\"error\":\"fixture only\"}" }
+            let len = body.len()
+            let response = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: $len\r\nConnection: close\r\n\r\n$body"
+            let _ = try { std.sys.Net.send(client, std.bytes.of_str(response))? } catch { e => { std.sys.Net.close(move client) ?? (); fail e } }
+            std.sys.Net.close(move client)?
+        }
+    }
+}

@@ -1,0 +1,36 @@
+diff --git a/ggml/src/ggml-cuda/kopt-smallk.cu b/ggml/src/ggml-cuda/kopt-smallk.cu
+index 9e319eb..46244ac 100644
+--- a/ggml/src/ggml-cuda/kopt-smallk.cu
++++ b/ggml/src/ggml-cuda/kopt-smallk.cu
+@@ -610,10 +610,10 @@ static int kopt_smallk_rows() {
+ template <ggml_type type, int ncols_dst, int group_width>
+ static void kopt_smallk_launch_r(const void * vx, const block_q8_1 * vy, float * dst, const int nrows_x, const int blocks_per_row_x,
+         const int nwarps_stock, const int stride_row_x, const int stride_col_y, const int stride_col_dst, cudaStream_t stream) {
+-    constexpr int groups_per_warp = WARP_SIZE/group_width;
+     const dim3 block_dims(WARP_SIZE, KOPT_SK_NWARPS, 1);
+     const auto go = [&](auto r_tag) {
+         constexpr int R = decltype(r_tag)::value;
++        constexpr int groups_per_warp = WARP_SIZE/group_width;
+         constexpr int rows_per_block = KOPT_SK_NWARPS*groups_per_warp*R;
+         const dim3 block_nums((nrows_x + rows_per_block - 1)/rows_per_block, 1, 1);
+         if (R == 1 && kopt_smallk_rs()) {
+diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
+index 958879a..00e351d 100644
+--- a/ggml/src/ggml-cuda/mmvq.cu
++++ b/ggml/src/ggml-cuda/mmvq.cu
+@@ -2289,7 +2289,6 @@ static bool mul_mat_vec_q_ids1_rowpar_launch(
+         static const int rpw_env = kopt_env_int("GGML_CUDA_KOPT_MMVQ1_RPW", 2);
+         const int rpw = rpw_env >= 4 ? 4 : (rpw_env <= 1 ? 1 : 2);
+         // the slices are the warps of the stock block, of the GENERIC table only
+-        constexpr int c_nslices = calc_nwarps(type, 1, MMVQ_PARAMETERS_GENERIC);
+         if (!enabled || table_id != MMVQ_PARAMETERS_GENERIC || warp_size != 32 || nsamples_dst != 1 ||
+                 fusion.shared_up != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr ||
+                 fusion.x_scale != nullptr || fusion.gate_scale != nullptr) {
+@@ -2309,6 +2308,7 @@ static bool mul_mat_vec_q_ids1_rowpar_launch(
+                 stride_channel_x, stride_channel_y, stride_channel_dst);
+         };
+         const auto launch_rpw = [&](auto rpw_tag, auto fusion_tag, auto * dst_d) {
++            constexpr int c_nslices = calc_nwarps(type, 1, MMVQ_PARAMETERS_GENERIC);
+             constexpr int  c_rpw    = decltype(rpw_tag)::value;
+             constexpr bool c_fusion = decltype(fusion_tag)::value;
+             typedef std::remove_pointer_t<decltype(dst_d)> dst_t;

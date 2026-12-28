@@ -1,0 +1,7 @@
+# Bloodrunner development
+
+Read docs/architecture.md, the applicable local ADRs and the owning component's README before editing. Treat the pinned patched engine as the correctness and performance reference, not as the rewrite. Keep one writer per worktree; preserve the pinned source, original user installation and artifacts. Work on scoped branches and deliver reviewable PRs. Do not copy upstream code without verifying the exact revision and license; retain notices and prefer narrow adapters.
+
+Run the smallest relevant native Blood checks and deterministic fixtures before a PR. Never claim real model or CUDA acceptance using synthetic tests. Full GPU and timing experiments are separate from CI; obtain explicit local hardware availability before running inference, explicit idle-window consent before timing (maximum ten minutes unless separately agreed), and stop only owned processes. Never publish weights, credentials, private paths, raw prompts or personal logs. Keep the loopback service local; do not install or activate other providers or deploy the site without authorization.
+
+Do not force a JavaScript monorepo toolchain onto the native engine. The optional site is independent. Use pinned runtimes and full clean checks for applicable JS/TS when a site is actually added. Prefer small measurable changes, parallel independent CI gates and cache only verified artifacts. Keep exact source, configuration, workload, hardware and result identities.
