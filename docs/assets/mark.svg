@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" width="160" height="160">
+  <title>Bloodrunner</title>
+  <rect width="160" height="160" rx="28" fill="#090912"/>
+  <g transform="translate(24 30) skewX(-11)" fill-rule="evenodd">
+    <path fill="#ff253b" d="M0 0H50L62 12V39L52 49L62 57V87L49 100H0Z M19 17V41H42V17Z M19 58V83H42V58Z"/>
+    <path fill="#fff2e4" transform="translate(69)" d="M0 0H50L62 12V52L49 64L66 100H43L26 64H20V100H0Z M20 17V47H42V17Z"/>
+  </g>
+</svg>

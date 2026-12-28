@@ -1,6 +1,6 @@
 <div align="center">
 
-# BLOODRUNNER
+# ![Bloodrunner](docs/assets/bloodrunner.png)
 
 **Local inference. Native execution. Measured performance.**
 
@@ -64,7 +64,7 @@ Model weights and CUDA runtime libraries are not bundled. The preview does not c
 
 The reference is [sudoingX's patched llama.cpp](packages/llama-cpp-patched/README.md), pinned to an exact revision with reproducible MSVC fixes. Its upstream [Qwen4 MTP experiments](https://github.com/sudoingX/qwen4-35b-mtp/tree/649abf0c5b60149034f8558efc8561bd0c250afc) motivate our benchmark design, not our performance claims. See [the comparison protocol](apps/bloodrunner/docs/comparison.md) for controlled A/B testing.
 
-## Repository
+## <img src="docs/assets/mark.svg" width="28" alt=""> Repository
 
 | Path | Purpose |
 |:--|:--|
