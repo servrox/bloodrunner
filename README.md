@@ -32,7 +32,11 @@ No compiler, Python, GGUF, or inference engine is required for this probe. Windo
 
 ## Run a model
 
-Have an existing compatible patched llama-server and matching model? See the [two-step model quickstart](docs/quickstart.md#run-a-model). Bloodrunner checks the GPU and model identity, starts only its own server, reports a local OpenAI-compatible endpoint, and owns cleanup.
+The Windows launcher targets **Qwen4-35B-A3B Uncensored Heretic v3 (UD-IQ4_XS)** on an RTX 4070 with 12 GB of VRAM. The patched server keeps mixture-of-experts weights in system RAM and caches active experts on the GPU. Multi-token prediction (MTP) lets the model propose several tokens for verification in one pass.
+
+Follow the [Windows quickstart](docs/quickstart.md#run-a-model) with the patched server and both local GGUF shards. Start with `-Context 32768 -Smoke`. For the longer agent workload, use `-Context 262144` with a fresh run directory. Both runs require at least 8,500 MiB of free VRAM. Real-model acceptance is pending.
+
+See [sudoingX’s RTX 3060 results and the Windows preset differences](apps/bloodrunner/docs/comparison.md#upstream-rtx-3060-results) for how context occupancy affects generation speed.
 
 ```text
 Client (Pi, Hermes, any OpenAI-compatible client)
