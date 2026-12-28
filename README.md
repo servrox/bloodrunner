@@ -4,7 +4,7 @@
 
 **Local inference. Native execution. Measured performance.**
 
-[Download Windows preview](https://github.com/servrox/bloodrunner/releases) · [Quickstart](docs/quickstart.md) · [Benchmarks](apps/bloodrunner/docs/comparison.md) · [Build from source](apps/bloodrunner/README.md)
+[Download EXE](https://github.com/servrox/bloodrunner/releases/download/v0.1.0-alpha.1/bloodrunner.exe) · [Download ZIP](https://github.com/servrox/bloodrunner/releases/download/v0.1.0-alpha.1/bloodrunner-windows-x64.zip) · [Release notes](https://github.com/servrox/bloodrunner/releases/tag/v0.1.0-alpha.1) · [Quickstart](docs/quickstart.md) · [Benchmarks](apps/bloodrunner/docs/comparison.md) · [Build from source](apps/bloodrunner/README.md)
 
 `Windows x64`  ·  `CUDA / NVIDIA`  ·  `Blood 0.0.25`  ·  `Experimental`
 
@@ -14,7 +14,7 @@ Bloodrunner is an experimental inference-engine project built in [Blood](https:/
 
 ## Try it in 30 seconds
 
-1. Download `bloodrunner.exe` from [Releases](https://github.com/servrox/bloodrunner/releases).
+1. Download [bloodrunner.exe](https://github.com/servrox/bloodrunner/releases/download/v0.1.0-alpha.1/bloodrunner.exe) or the [preview ZIP](https://github.com/servrox/bloodrunner/releases/download/v0.1.0-alpha.1/bloodrunner-windows-x64.zip).
 2. Open PowerShell in the download folder.
 3. Run:
 
