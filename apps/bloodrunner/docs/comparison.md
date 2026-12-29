@@ -56,7 +56,7 @@ $pair = @{
 
 The launcher runs one direct server and one supervised server sequentially. Both get the same filtered environment, validated model shards and Blood-generated flags. It stops only the owned processes. A failed launch, memory drift that invalidates a setting, cancellation or output mismatch invalidates the pair. Do not retry an OOM inside the measurement. The normal launcher retains adaptive recovery.
 
-For confirmation use a fresh directory, the same base cache from the forward report via -CacheMiB and -Reverse. Keep the original deadline unless another window has been approved. The deadline covers HTTP sampling and limits startup. File hashing and final cleanup can take additional time. No automatic WSL shutdown occurs.
+For confirmation use a fresh directory, the same base cache from the forward report via -CacheMiB and -Reverse. Keep the original deadline unless another window has been approved. For a manually managed run, replace -IdleUntil with -NoTimeout. This disables the run deadline and HTTP sampling timeout. Use Ctrl+C to cancel. Individual health probes and cleanup still have short limits. In timed mode, the deadline covers HTTP sampling and limits startup. File hashing and final cleanup can take additional time. No automatic WSL shutdown occurs.
 
 | Preset | Change from reference |
 |---|---|

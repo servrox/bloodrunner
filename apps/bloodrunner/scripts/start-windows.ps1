@@ -5,6 +5,7 @@ param(
   [ValidateSet(32768,262144)][int]$Context = 262144,
   [ValidateRange(1,300)][int]$ReadySeconds = 120,
   [ValidateRange(1,3600)][int]$HoldSeconds = 600,
+  [switch]$NoTimeout,
   [switch]$Smoke
 )
 $ErrorActionPreference = 'Stop'
@@ -46,12 +47,13 @@ try {
     $stdout=Join-Path $RunRoot "attempt-$attempt.out"
     $stderr=Join-Path $RunRoot "attempt-$attempt.err"
     $argv=@('serve',$exe,$weights,(Split-Path -Parent $exe),$curl,$stop,$Context,$cache,$ReadySeconds,$HoldSeconds)
+    if ($NoTimeout) { $argv[8]=0; $argv[9]=0 }
     if($argv | Where-Object {$_ -match '"'}) {throw 'Unexpected quote in argument'}
     Write-Output "Attempt ${attempt}: $free MiB free, adaptive cache $cache MiB, context $Context"
     $process=Start-Process -FilePath $Bloodrunner -ArgumentList (($argv|ForEach-Object {'"'+$_+'"'}) -join ' ') -WorkingDirectory $RunRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
     $ready=$false
     $deadline=[DateTime]::UtcNow.AddSeconds($ReadySeconds+5)
-    while(!$process.HasExited -and [DateTime]::UtcNow -lt $deadline) {
+    while(!$process.HasExited -and ($NoTimeout -or [DateTime]::UtcNow -lt $deadline)) {
       if(Test-Path -LiteralPath $stdout){
         $line=Get-Content -LiteralPath $stdout -Raw
         if($line -match 'READY http://127\.0\.0\.1:(\d+)/v1 PID=(\d+) MODEL=qwen4-35b-a3b-uncensored CTX=(\d+)'){
@@ -74,7 +76,8 @@ try {
     if(!$ready -and !$process.HasExited){
       [IO.File]::WriteAllText($stop,'readiness deadline')
     }
-    if(!$process.WaitForExit(($HoldSeconds+5)*1000)){throw 'Supervisor exceeded its bounded lifetime'}
+    if ($NoTimeout) { $process.WaitForExit() }
+    elseif(!$process.WaitForExit(($HoldSeconds+5)*1000)){throw 'Supervisor exceeded its bounded lifetime'}
     $process.Refresh()
     if($process.ExitCode -eq 0){
       if($Smoke -and !$ready){throw 'Cancelled before smoke acceptance'}

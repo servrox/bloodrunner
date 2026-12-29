@@ -15,13 +15,18 @@ function Get-FreePort {
 function Invoke-OwnedEngine($Candidate, $Profile, $Directory, [scriptblock]$Measure) {
   $direct = $Candidate -eq 'patched'
   $stop = Join-Path $Directory 'stop'
-  $hold=[int][math]::Floor(($IdleUntil-[DateTimeOffset]::UtcNow).TotalSeconds)
-  if ($hold -lt 30 -or $hold -gt 600) { throw 'Insufficient idle window' }
+  $ready=0
+  $hold=0
+  if (!$NoTimeout) {
+    $ready=120
+    $hold=[int][math]::Floor(($IdleUntil-[DateTimeOffset]::UtcNow).TotalSeconds)
+    if ($hold -lt 30 -or $hold -gt 600) { throw 'Insufficient idle window' }
+  }
   $port = if ($direct) { Get-FreePort } else { 0 }
   $action = if ($direct) { 'engine-args' } else { 'serve-bench' }
   $last = if ($direct) { $port } else { $hold }
   $argv = @($action,$files.exe,$files.weights,(Split-Path $files.exe),$files.curl,$stop,
-            $Context,$Profile.cache,120,$last,$Profile.draft,$Profile.batch,$Profile.threads)
+            $Context,$Profile.cache,$ready,$last,$Profile.draft,$Profile.batch,$Profile.threads)
   $info = [Diagnostics.ProcessStartInfo]::new($Bloodrunner)
   $info.WorkingDirectory=$Directory
   if ($direct) {
@@ -52,7 +57,7 @@ function Invoke-OwnedEngine($Candidate, $Profile, $Directory, [scriptblock]$Meas
     $outTask=$proc.StandardOutput.BaseStream.CopyToAsync($stdout)
     $errTask=$proc.StandardError.BaseStream.CopyToAsync($stderr)
     $end=[DateTimeOffset]::UtcNow.AddSeconds(125)
-    while (!$proc.HasExited -and [DateTimeOffset]::UtcNow -lt $end -and [DateTimeOffset]::UtcNow -lt $IdleUntil) {
+    while (!$proc.HasExited -and ($NoTimeout -or ([DateTimeOffset]::UtcNow -lt $end -and [DateTimeOffset]::UtcNow -lt $IdleUntil))) {
       if ($direct) {
         $health= & $files.curl -q --noproxy '*' --proto '=http' --max-time 1 --silent --fail "http://127.0.0.1:$port/health"
         if (!$LASTEXITCODE -and ($health | ConvertFrom-Json).status -ceq 'ok') { $childId=$proc.Id; break }

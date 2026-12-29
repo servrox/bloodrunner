@@ -5,7 +5,8 @@ param(
   [Parameter(Mandatory)][string]$EngineRoot,
   [Parameter(Mandatory)][string]$RunRoot,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
-  [Parameter(Mandatory)][DateTimeOffset]$IdleUntil,
+  [Parameter(Mandatory,ParameterSetName='Timed')][DateTimeOffset]$IdleUntil,
+  [Parameter(Mandatory,ParameterSetName='Unlimited')][switch]$NoTimeout,
   [ValidateSet('reference','adaptive-cache','adaptive-mtp','adaptive-batch','adaptive-threads','combined')]
   [string]$Preset='reference',
   [ValidateSet(32768,262144)][int]$Context=32768,
@@ -21,6 +22,7 @@ $ErrorActionPreference='Stop'
 . "$PSScriptRoot/engine.ps1"
 . "$PSScriptRoot/paired-engine.ps1"
 function Assert-Window {
+  if ($NoTimeout) { return }
   $left=($IdleUntil-[DateTimeOffset]::UtcNow).TotalSeconds
   if ($left -lt 30 -or $left -gt 600) { throw 'Require 30 to 600 seconds left in the approved window' }
 }
@@ -68,7 +70,8 @@ try {
     Write-Host "Starting $candidate ($mode), cache $($profile.cache) MiB"
     $exitCode=Invoke-OwnedEngine $candidate $profile $dir {
       param($port,$childId)
-      & "$PSScriptRoot/benchmark.ps1" -Candidate $candidate -Port $port -ExpectedPid $childId -Context $Context -Depth $Depth -Revision $Revision -RunRoot "$dir/measurement" -IdleUntil $IdleUntil | Out-Host
+      $timing=if ($NoTimeout) { @{NoTimeout=$true} } else { @{IdleUntil=$IdleUntil} }
+      & "$PSScriptRoot/benchmark.ps1" -Candidate $candidate -Port $port -ExpectedPid $childId -Context $Context -Depth $Depth -Revision $Revision -RunRoot "$dir/measurement" @timing | Out-Host
     }
     $report=Get-Content -Raw -LiteralPath "$dir/measurement/result.json" | ConvertFrom-Json -AsHashtable
     $report.launch=[ordered]@{

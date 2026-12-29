@@ -35,11 +35,14 @@ foreach ($candidate in 'patched','bloodrunner') {
     }
   }
   if ($candidate -eq 'bloodrunner' -and $code -ne 0) { throw 'Bad exit' }
+  # Exercise stop and failure cleanup with no runtime deadline.
+  $NoTimeout=$true
   $failed=(New-Item -ItemType Directory -Path "$root/$candidate-failure").FullName
   try {
     Invoke-OwnedEngine $candidate (Get-Profile reference 9027) $failed { throw 'Simulated cancellation' }
     throw 'Cancellation ignored'
   } catch { if ($_.Exception.Message -ne 'Simulated cancellation') { throw } }
+  $NoTimeout=$false
   "$candidate launch and cancellation PASS"
 }
 

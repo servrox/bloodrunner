@@ -7,12 +7,14 @@ param(
   [Parameter(Mandatory)][ValidateSet(32768,262144)][int]$Context,
   [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{40}$')][string]$Revision,
   [Parameter(Mandatory)][string]$RunRoot,
-  [Parameter(Mandatory)][DateTimeOffset]$IdleUntil,
+  [Parameter(Mandatory,ParameterSetName='Timed')][DateTimeOffset]$IdleUntil,
+  [Parameter(Mandatory,ParameterSetName='Unlimited')][switch]$NoTimeout,
   [ValidateSet(2048,32000,64000,256000)][int]$Depth=2048
 )
 $ErrorActionPreference='Stop'
 . "$PSScriptRoot/measurement.ps1"
 function Remaining {
+  if ($NoTimeout) { return }
   $left = ($IdleUntil - [DateTimeOffset]::UtcNow).TotalSeconds
   if ($left -le 1 -or $left -gt 600) { throw 'Require an active approved idle window of at most ten minutes' }
   [int][math]::Floor($left)
@@ -45,8 +47,9 @@ $handler.UseProxy = $false
 $handler.AllowAutoRedirect = $false
 $client = [Net.Http.HttpClient]::new($handler)
 $client.BaseAddress = "http://127.0.0.1:$Port"
-$client.Timeout = [TimeSpan]::FromSeconds(15)
-$limit = [Threading.CancellationTokenSource]::new([timespan]::FromSeconds((Remaining)))
+$client.Timeout = if ($NoTimeout) { [Threading.Timeout]::InfiniteTimeSpan } else { [TimeSpan]::FromSeconds(15) }
+$limit = [Threading.CancellationTokenSource]::new()
+if (!$NoTimeout) { $limit.CancelAfter([timespan]::FromSeconds((Remaining))) }
 try {
   $models = $client.GetStringAsync('/v1/models',$limit.Token).GetAwaiter().GetResult() | ConvertFrom-Json
   $props = $client.GetStringAsync('/props',$limit.Token).GetAwaiter().GetResult() | ConvertFrom-Json
