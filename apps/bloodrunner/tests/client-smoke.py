@@ -23,16 +23,16 @@ def validate_endpoint(url: str) -> str:
     return url
 
 
-def verified_endpoint(url: str, ctx: int) -> None:
+def verified_endpoint(url: str, ctx: int, timeout=5) -> None:
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *args):
             return None
 
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    with opener.open(url + "/models", timeout=5) as response:
+    with opener.open(url + "/models", timeout=timeout) as response:
         if json.load(response)["data"][0]["id"] != MODEL:
             raise RuntimeError("model alias mismatch")
-    with opener.open(url.removesuffix("/v1") + "/props", timeout=5) as response:
+    with opener.open(url.removesuffix("/v1") + "/props", timeout=timeout) as response:
         if json.load(response)["default_generation_settings"]["n_ctx"] != ctx:
             raise RuntimeError("context mismatch")
 
@@ -87,20 +87,21 @@ def pi_turn(process, prompt, *, cancel=False, tool=False):
     raise RuntimeError("Pi exited before completing the request")
 
 
-def qualify_pi(args, home, env):
+def qualify_pi(args, home, env, no_timeout=False):
     from threading import Timer
 
     with subprocess.Popen(args, cwd=home, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.DEVNULL) as process:
         timer = Timer(120, process.kill)
-        timer.start()
+        if not no_timeout:
+            timer.start()
         try:
             pi_turn(process, PROMPT)
             pi_turn(process, "Call ping once with value 7. Reply only with its result. /no_think", tool=True)
             pi_turn(process, "Write the numbers 1 to 200 in full, one per line. /no_think", cancel=True)
             pi_turn(process, PROMPT)
             process.stdin.close()
-            if process.wait(timeout=5):
+            if process.wait(timeout=None if no_timeout else 5):
                 raise RuntimeError("Pi shutdown failed")
         finally:
             timer.cancel()
@@ -109,8 +110,8 @@ def qualify_pi(args, home, env):
     print("PI_OK STREAM_OK PING_OK CANCEL_OK RECOVERY_OK")
 
 
-def run_client(client: str, url: str, ctx: int) -> None:
-    verified_endpoint(url, ctx)
+def run_client(client: str, url: str, ctx: int, no_timeout=False) -> None:
+    verified_endpoint(url, ctx, None if no_timeout else 5)
     executable = shutil.which(client)
     if executable is None:
         raise RuntimeError(f"{client} client is unavailable")
@@ -132,7 +133,7 @@ def run_client(client: str, url: str, ctx: int) -> None:
                     "--tools", "ping", "--no-skills", "--no-context-files", "--no-prompt-templates",
                     "--thinking", "off", "--mode", "rpc", "--provider", "bloodrunner-local",
                     "--model", MODEL]
-            return qualify_pi(args, home, env)
+            return qualify_pi(args, home, env, no_timeout)
         else:
             hermes = home / "hermes"
             hermes.mkdir(mode=0o700)
@@ -141,7 +142,7 @@ def run_client(client: str, url: str, ctx: int) -> None:
             args = [executable, "chat", "--safe-mode", "--provider", "custom", "--base-url", url,
                     "--api-key", "bloodrunner-local", "--model", MODEL, "--reasoning", "none",
                     "--toolsets", "bloodrunner-smoke-no-tools", "--max-turns", "1", "--run-budget", "45", "--oneshot", "-Q", "-q", PROMPT]
-        run = subprocess.run(args, cwd=home, env=env, capture_output=True, text=True, timeout=60, check=False)
+        run = subprocess.run(args, cwd=home, env=env, capture_output=True, text=True, timeout=None if no_timeout else 60, check=False)
         if run.returncode:
             raise RuntimeError(f"{client} failed with exit {run.returncode}; no fallback attempted")
         correct = any(line.strip() == "BLOODRUNNER_OK" for line in run.stdout.splitlines())
@@ -155,5 +156,6 @@ if __name__ == "__main__":
     parser.add_argument("client", choices=("pi", "hermes"))
     parser.add_argument("url")
     parser.add_argument("--context", type=int, choices=(32768, 262144), required=True)
+    parser.add_argument("--no-timeout", action="store_true")
     args = parser.parse_args()
-    run_client(args.client, validate_endpoint(args.url), args.context)
+    run_client(args.client, validate_endpoint(args.url), args.context, args.no_timeout)
