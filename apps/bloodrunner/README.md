@@ -91,7 +91,7 @@ Hermes uses safe mode and an empty toolset. Pi runs offline with a temporary pro
 disabled built-ins and MCP, and only the in-memory ping extension. Its RPC test requires
 streamed text, a successful ping, an aborted generation and a fresh correct response.
 Run `python3 -B tests/pi-fixture.py` with Pi 1.12.0 to check the client against a synthetic
-loopback server. Real-model client acceptance remains pending. Do not expose a listener to LAN or change networking if WSL cannot
+loopback server. Pi also passed with the real model at 32K. Hermes remains untested. Do not expose a listener to LAN or change networking if WSL cannot
 reach Windows loopback.
 
 ## Test status (2026-12-29)
@@ -124,6 +124,9 @@ The owned child exited, its listener disappeared and the wrapper returned exit c
 | 256K free VRAM before checks / at launch / after shutdown | 9,778 / 9,691 / 10,336 MiB |
 | Adaptive expert cache (32K / 256K) | 2,240 / 2,880 MiB |
 
-Full-window retrieval, real-model cancellation and restart, local agent integration and paired performance measurements remain open.
+A separate Windows run with Pi in WSL passed the 32K client test, including streamed
+text, an in-memory ping, generation cancellation, a correct follow-up and shutdown.
+The [first paired comparison](docs/comparison.md#first-rtx-4070-pair) used the same
+supervisor build. Full-window retrieval, restart testing and repeatability remain open.
 
 See [reuse and provenance](docs/reuse.md) and [benchmark plan](docs/comparison.md).

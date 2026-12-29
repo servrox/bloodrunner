@@ -101,6 +101,7 @@ function Invoke-OwnedEngine($Candidate, $Profile, $Directory, [scriptblock]$Meas
 }
 
 function Save-PairReport($Reports,$Root) {
+  . "$PSScriptRoot/measurement.ps1"
   $a=$Reports | Where-Object candidate -eq patched
   $b=$Reports | Where-Object candidate -eq bloodrunner
   foreach ($key in 'engine_sha256','context','prompt_tokens','input_sha256','output_tokens','seed') {
@@ -117,12 +118,12 @@ function Save-PairReport($Reports,$Root) {
     '|---|---:|---:|---:|'
   )
   foreach ($key in 'decode_tps','prefill_tps','ttft_ms','total_ms') {
-    $baseline=$a.summary[$key]
-    $candidate=$b.summary[$key]
+    $baseline=Get-Median $a.samples.$key
+    $candidate=Get-Median $b.samples.$key
     if ($baseline -le 0 -or $candidate -le 0) { throw "Invalid $key" }
     $gain=100*($candidate/$baseline-1)
     if ($key.EndsWith('_ms')) { $gain=-$gain }
-    $lines+="| $key | $baseline | $candidate | $([math]::Round($gain,2))% |"
+    $lines+="| $key | $([math]::Round($baseline,2)) | $([math]::Round($candidate,2)) | $([math]::Round($gain,2))% |"
   }
   $lines+='','Exploratory pair. Confirm in reverse order.'
   $Reports | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$Root/pair.json"
