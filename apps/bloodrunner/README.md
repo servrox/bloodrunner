@@ -89,10 +89,10 @@ A client will refuse an unreachable/wrong endpoint, a different model, wrong con
 reserved port. No existing profile, token, hooks, external model fallback or benchmark.
 Hermes uses explicit custom endpoint + safe mode and a deliberately absent toolset; Pi
 disables all tools and extension/session/context loading. These client runs remain pending
-real model availability. Do not expose a listener to LAN or change networking if WSL cannot
+independent client qualification. Do not expose a listener to LAN or change networking if WSL cannot
 reach Windows loopback.
 
-## Test status (2026-12-28)
+## Test status (2026-12-29)
 
 - Native Windows x64 Blood executable: **pass**.
 - Native Windows CUDA (actual RTX 4070, SM 8.9): **32/32** CPU/GPU vector-add words match.
@@ -104,8 +104,23 @@ reach Windows loopback.
   start/stop, restart, failed startup, cancellation during loading **4/4 pass**; verified
   owned PID and listening port, process disappearance and release.
 - Both original model shards matched the handover SHA-256 values in order.
-- Actual Qwen load refused by the preflight when free memory was only 6,313 MiB.
-  **Real chat/SSE/tool calls, real model restart, Pi/Hermes inference and performance
-  qualification remain pending.** No competing engine stopped.
+
+### Windows 32K smoke
+
+On 2026-12-29, the RTX 4070 (SM 8.9) loaded both verified Heretic v3 shards on the first attempt.
+The server reported `qwen4-35b-a3b-uncensored` with 32,768 tokens of capacity.
+Short requests returned exactly `OK` in plain chat and via SSE through `[DONE]`.
+The model requested one `ping` call with integer value 7. The test inspected the arguments without executing a tool.
+The owned child exited, its listener disappeared and the wrapper returned exit code 0.
+
+| Run detail | Observed value |
+|---|---|
+| Scripts | `d0500aeb29c3e61d012f35872afc68040b93dbee` |
+| Alpha.1 supervisor SHA-256 | `6750a35417d52906f9e3f11839a9797c462ae559b2653fa408765ca5958dcb56` |
+| Patched server SHA-256 | `5bae72f3d17980b7ff81c7eaa166c20b0cf627b358363987f178def91229b70d` |
+| Free VRAM before checks / at launch / after shutdown | 8,891 / 9,027 / 8,990 MiB |
+| Adaptive expert cache | 2,240 MiB |
+
+Full-window retrieval, 256K startup, real-model cancellation and restart, local agent integration and paired performance measurements remain open.
 
 See [reuse and provenance](docs/reuse.md) and [benchmark plan](docs/comparison.md).
