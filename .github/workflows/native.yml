@@ -56,6 +56,9 @@ jobs:
         run: |
           ./tests/chat-contract.ps1
           ./tests/measurement-contract.ps1
+      - name: Check paired launches, cancellation and reporting
+        run: |
+          ./tests/paired-contract.ps1 -Bloodrunner (Resolve-Path bloodrunner.exe).Path -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/paired test"
       - name: Exercise process ownership without a GPU
         run: |
           ./tests/native-lifecycle.ps1 -Bloodrunner "$PWD/bloodrunner.exe" -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/fixture run"

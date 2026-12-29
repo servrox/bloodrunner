@@ -18,6 +18,7 @@ function Remaining {
   [int][math]::Floor($left)
 }
 function Assert-Owner {
+  if (Get-Process llama-server,strata-poly -ErrorAction SilentlyContinue | Where-Object Id -ne $ExpectedPid) { throw "Concurrent engine detected" }
   $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen)
   if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or
       $listeners[0].OwningProcess -ne $ExpectedPid -or $engine.HasExited) { throw 'Lost exclusive loopback endpoint' }

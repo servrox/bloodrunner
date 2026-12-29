@@ -38,6 +38,43 @@ The upstream Linux/WSL example uses port 8080. For the [Windows workflow](../../
 
 Use median decode tokens/s as the primary metric. Check first-token latency and total latency alongside it. Treat gains within run-to-run variation or gains that reverse with run order as inconclusive. The stock build is optional for this question.
 
+## Run a Windows pair
+
+Use the source checkout or a private Windows copy of the scripts and the matching new Windows executable. The published alpha.1 binary predates these commands. Verify the isolated Pi client first. Obtain a fresh approved idle window, close competing workloads and use PowerShell 7.4 or newer. The script requires 8,500 MiB free VRAM and uses 32 GiB available system RAM as a conservative benchmark preflight.
+
+~~~powershell
+$pair = @{
+  Bloodrunner = "$PWD\bloodrunner.exe"
+  EngineRoot = $engineRoot
+  Revision = $fullBuildCommit
+  IdleUntil = $approvedDeadline
+  Context = 32768
+  Depth = 2048
+}
+./scripts/paired.ps1 @pair -RunRoot "$PWD/results/forward"
+~~~
+
+The launcher runs one direct server and one supervised server sequentially. Both get the same filtered environment, validated model shards and Blood-generated flags. It stops only the owned processes. A failed launch, memory drift that invalidates a setting, cancellation or output mismatch invalidates the pair. Do not retry an OOM inside the measurement. The normal launcher retains adaptive recovery.
+
+For confirmation use a fresh directory, the same base cache from the forward report via -CacheMiB and -Reverse. Keep the original deadline unless another window has been approved. The deadline covers HTTP sampling and limits startup. File hashing and final cleanup can take additional time. No automatic WSL shutdown occurs.
+
+| Preset | Change from reference |
+|---|---|
+| reference | q4_0, draft 2, batch and microbatch 4096, 8 threads |
+| adaptive-cache | Add up to 256 MiB at 32K with at least 9,000 MiB free, capped at 5,200 MiB |
+| adaptive-mtp | -Draft 1, 2, 3 or 4 |
+| adaptive-batch | -Batch 1024, 2048 or 4096 for both batch sizes |
+| adaptive-threads | -Threads 4, 8 or 12 for both thread counts |
+| combined | Apply all four settings together |
+
+Select one with -Preset. These are explicit experimental settings. Use -Replay to apply the selected settings to the direct engine too. Pair results include configuration, binary and model hashes, boundary snapshots, samples and cleanup status. Only a complete run produces pair.json and comparison.md. Keep all files private.
+
+~~~sh
+python3 scripts/compare.py --confirm results/forward/pair.json results/reverse/pair.json
+~~~
+
+Both orders must improve median decode by at least 5%, exceeding the larger per-candidate sample range divided by its median. Median first-token and total latency may each regress by at most 5%. A change of more than 5% between starts of the same candidate is inconclusive. Validate the winning settings by direct replay and at longer depth before considering a default change. The gate measures a tuning result. It cannot attribute a gain to a rewritten kernel.
+
 ## Manual Windows measurement
 
 Use the source checkout with PowerShell 7.4 or newer. First qualify real chat, streaming, tools, shutdown and one local client. Obtain a separate idle window of at most ten minutes. Keep a single absolute deadline across all runs in that window. Stop if another workload appears. Never start multiple engines together.
