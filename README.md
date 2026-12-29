@@ -34,7 +34,7 @@ No compiler, Python, GGUF, or inference engine is required for this probe. Windo
 
 The Windows launcher targets **Qwen4-35B-A3B Uncensored Heretic v3 (UD-IQ4_XS)** on an RTX 4070 with 12 GB of VRAM. The patched server keeps mixture-of-experts weights in system RAM and caches active experts on the GPU. Multi-token prediction (MTP) lets the model propose several tokens for verification in one pass.
 
-Follow the [Windows quickstart](docs/quickstart.md#run-a-model) with the patched server and both local GGUF shards. Start with `-Context 32768 -Smoke`. For the longer agent workload, use `-Context 262144` with a fresh run directory. Both runs require at least 8,500 MiB of free VRAM. The 32K smoke test passed on Windows. The 256K configuration still needs verification.
+Follow the [Windows quickstart](docs/quickstart.md#run-a-model) with the patched server and both local GGUF shards. Start with `-Context 32768 -Smoke`. For the longer agent workload, use `-Context 262144` with a fresh run directory. Both runs require at least 8,500 MiB of free VRAM. Both context sizes passed the Windows smoke test with short prompts.
 
 See [sudoingX’s RTX 3060 results and the Windows preset differences](apps/bloodrunner/docs/comparison.md#upstream-rtx-3060-results) for how context occupancy affects generation speed.
 
@@ -59,8 +59,8 @@ Model weights and CUDA runtime libraries are not bundled. The preview does not c
 | Blood unit tests | 6/6 passed |
 | Native synthetic start, stop, restart, failure and cancellation | 4/4 scenarios passed |
 | Linux x64 build | Verified |
-| [Windows 32K real-model smoke](apps/bloodrunner/README.md#windows-32k-smoke) | Chat, SSE, tool call and shutdown passed |
-| 256K configuration and local agent integration | Pending |
+| [Windows 32K and 256K real-model smoke](apps/bloodrunner/README.md#windows-32k-and-256k-smoke) | Chat, SSE, tool call and shutdown passed |
+| Local agent integration | Pending |
 | Measurement against the patched reference | Pending |
 
 The reference is [sudoingX's patched llama.cpp](packages/llama-cpp-patched/README.md), pinned to an exact revision with reproducible MSVC fixes. Its upstream [Qwen4 MTP experiments](https://github.com/sudoingX/qwen4-35b-mtp/tree/649abf0c5b60149034f8558efc8561bd0c250afc) motivate our benchmark design, not our performance claims. See [the comparison protocol](apps/bloodrunner/docs/comparison.md) for controlled A/B testing.
