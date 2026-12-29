@@ -77,7 +77,70 @@ def compare(rows):
     return "\n".join(lines)
 
 
+def confirm(pairs):
+    """Check independent launch order, identity and per-pair improvement gates."""
+    if len(pairs) != 2:
+        raise ValueError("Need one forward and one reverse pair")
+    identities = set()
+    seen = set()
+    lines = ["## Repeatability check", ""]
+    passed = True
+    for pair in pairs:
+        compare(pair)
+        if len(pair) != 2:
+            raise ValueError("Expected direct and supervised reports only")
+        rows = {r["candidate"]: r for r in pair}
+        a, b = rows["patched"], rows["bloodrunner"]
+        order = ",".join(r["candidate"] for r in pair)
+        pair_id = a["launch"]["pair"]
+        if not pair_id or pair_id in seen:
+            raise ValueError("Duplicate run")
+        seen.add(pair_id)
+        for row in pair:
+            info = row["launch"]
+            if (info["pair"] != pair_id or info["order"] != order or not info["released"]
+                    or (row is b and info["exit_code"] != 0)):
+                raise ValueError("Invalid run or shutdown evidence")
+            if info["profile"]["cache"] < 256:
+                raise ValueError("Invalid cache")
+            identities.add((row["revision"], row["engine_sha256"], row["context"], row["prompt_tokens"],
+                            row["input_sha256"], row["output_tokens"], row["samples"][0]["output_sha256"],
+                            row["seed"], row["snapshots"][0]["gpu"], row["snapshots"][0]["driver"],
+                            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"]))
+        if a["launch"]["replay"] != b["launch"]["replay"]:
+            raise ValueError("Replay mismatch")
+        if a["launch"]["replay"] and a["launch"]["profile"] != b["launch"]["profile"]:
+            raise ValueError("Replay settings differ")
+        direct, supervised = (summarize(r["samples"]) for r in (a, b))
+        gain = 100 * (supervised["decode_tps"] - direct["decode_tps"]) / direct["decode_tps"]
+        spreads = []
+        for row in pair:
+            rates = [s["decode_tps"] for s in row["samples"]]
+            spreads.append(100 * (max(rates) - min(rates)) / median(rates))
+        latency_ok = all(supervised[k] <= direct[k] * 1.05 for k in ("ttft_ms", "total_ms"))
+        passed &= gain >= 5 and gain > max(spreads) and latency_ok
+        lines.append(f"- {order} decode {gain:+.2f}%, maximum sample spread {max(spreads):.2f}%, "
+                     f"latency guard {'passed' if latency_ok else 'failed'}")
+    if len(identities) != 1:
+        raise ValueError("Different workload, output, build or hardware")
+    if pairs[0][0]["candidate"] == pairs[1][0]["candidate"]:
+        raise ValueError("Reverse the launch order")
+    for left, right in zip(pairs[0], reversed(pairs[1])):
+        for field in ("profile", "preset", "replay"):
+            if left["launch"][field] != right["launch"][field]:
+                raise ValueError(f"Different {field} across repetitions")
+        x, y = (summarize(r["samples"])["decode_tps"] for r in (left, right))
+        if max(x, y) / min(x, y) > 1.05:
+            passed = False
+            lines.append(f"- {left['candidate']} varied by more than 5% between starts")
+    lines.append("\n" + ("5% measurement gate passed" if passed else "Inconclusive or below target"))
+    return "\n".join(lines)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
-    print(compare([json.loads(path.read_text(encoding="utf-8-sig")) for path in parser.parse_args().reports]))
+    parser.add_argument("--confirm", action="store_true", help="check two opposite-order pair.json files")
+    args = parser.parse_args()
+    reports = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.reports]
+    print(confirm(reports) if args.confirm else compare(reports))
