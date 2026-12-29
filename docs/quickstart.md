@@ -35,7 +35,7 @@ Use a new run directory on every attempt. This does not load a real model.
 .\scripts\start-windows.ps1 -Bloodrunner (Resolve-Path .\bloodrunner.exe) -EngineRoot 'C:\path\to\engine' -RunRoot "$PWD\run-01" -Context 32768 -HoldSeconds 180 -Smoke
 ```
 
-The preflight stops before launch if the hardware, required files, model hashes or available memory are wrong. It refuses to interrupt an existing engine. The printed `READY` line carries a loopback URL and a stop-file path. `-Smoke` requests one real chat/stream/tool test and shuts down the owned process. The [32K Windows smoke test](../apps/bloodrunner/README.md#windows-32k-smoke) passed using the alpha.1 executable and the updated scripts from commit `d0500ae`. The original alpha.1 ZIP contains earlier checks. The 256K configuration remains unverified.
+The preflight stops before launch if the hardware, required files, model hashes or available memory are wrong. It refuses to interrupt an existing engine. The printed `READY` line carries a loopback URL and a stop-file path. `-Smoke` requests one real chat/stream/tool test and shuts down the owned process. The [32K and 256K Windows smoke tests](../apps/bloodrunner/README.md#windows-32k-and-256k-smoke) passed using the alpha.1 executable and the updated scripts from commit `d0500ae`. The original alpha.1 ZIP contains earlier checks. These tests used short prompts. Full-window retrieval remains unverified.
 
 For interactive use after a successful smoke test, omit `-Smoke` for a bounded interactive server and point your local OpenAI-compatible client at the actual printed URL; never assume a fixed port. Create the reported stop file to end the run.
 

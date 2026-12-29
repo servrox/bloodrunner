@@ -105,10 +105,10 @@ reach Windows loopback.
   owned PID and listening port, process disappearance and release.
 - Both original model shards matched the handover SHA-256 values in order.
 
-### Windows 32K smoke
+### Windows 32K and 256K smoke
 
 On 2026-12-29, the RTX 4070 (SM 8.9) loaded both verified Heretic v3 shards on the first attempt.
-The server reported `qwen4-35b-a3b-uncensored` with 32,768 tokens of capacity.
+In two separate runs the server reported `qwen4-35b-a3b-uncensored` with 32,768 and 262,144 tokens of capacity. Both runs passed on the first attempt.
 Short requests returned exactly `OK` in plain chat and via SSE through `[DONE]`.
 The model requested one `ping` call with integer value 7. The test inspected the arguments without executing a tool.
 The owned child exited, its listener disappeared and the wrapper returned exit code 0.
@@ -118,9 +118,10 @@ The owned child exited, its listener disappeared and the wrapper returned exit c
 | Scripts | `d0500aeb29c3e61d012f35872afc68040b93dbee` |
 | Alpha.1 supervisor SHA-256 | `6750a35417d52906f9e3f11839a9797c462ae559b2653fa408765ca5958dcb56` |
 | Patched server SHA-256 | `5bae72f3d17980b7ff81c7eaa166c20b0cf627b358363987f178def91229b70d` |
-| Free VRAM before checks / at launch / after shutdown | 8,891 / 9,027 / 8,990 MiB |
-| Adaptive expert cache | 2,240 MiB |
+| 32K free VRAM before checks / at launch / after shutdown | 8,891 / 9,027 / 8,990 MiB |
+| 256K free VRAM before checks / at launch / after shutdown | 9,778 / 9,691 / 10,336 MiB |
+| Adaptive expert cache (32K / 256K) | 2,240 / 2,880 MiB |
 
-Full-window retrieval, 256K startup, real-model cancellation and restart, local agent integration and paired performance measurements remain open.
+Full-window retrieval, real-model cancellation and restart, local agent integration and paired performance measurements remain open.
 
 See [reuse and provenance](docs/reuse.md) and [benchmark plan](docs/comparison.md).
