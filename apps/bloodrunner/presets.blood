@@ -1,0 +1,68 @@
+namespace bloodrunner
+
+pub struct Tuning {
+    draft: u64,
+    batch: u64,
+    threads: u64,
+}
+
+pub fn reference_tuning() -> Tuning {
+    Tuning { draft: 2u64, batch: 4096u64, threads: 8u64 }
+}
+
+pub fn valid_tuning(t: Tuning) -> bool {
+    t.draft >= 1u64 && t.draft <= 4u64 &&
+    (t.batch == 1024u64 || t.batch == 2048u64 || t.batch == 4096u64) &&
+    (t.threads == 4u64 || t.threads == 8u64 || t.threads == 12u64)
+}
+
+pub fn reference_cache(free: u64) -> u64 {
+    if free < 8500u64 { return 0u64 }
+    if free >= 11962u64 { return 5200u64 }
+    let aligned = (free - 6762u64) / 64u64 * 64u64
+    if free < 9000u64 { return aligned - 256u64 }
+    aligned
+}
+
+// A controlled 256 MiB step, only with short context and sufficient headroom.
+pub fn experiment_cache(ctx: u64, free: u64, base: u64) -> u64 {
+    if base < 256u64 || base > reference_cache(free) { return 0u64 }
+    if ctx != 32768u64 || free < 9000u64 { return base }
+    if base + 256u64 > 5200u64 { return 5200u64 }
+    base + 256u64
+}
+
+pub fn print_profile(name: str, ctx: u64, free: u64, cap: u64, values: Tuning) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let combined = name == "combined"
+    if !(combined || name == "reference" || name == "adaptive-cache" ||
+         name == "adaptive-mtp" || name == "adaptive-batch" || name == "adaptive-threads") ||
+         !valid_tuning(values) || (ctx != 32768u64 && ctx != 262144u64) {
+        fail std.sys.io(.Invalid, "invalid experiment")
+    }
+    let base = if cap == 0u64 { reference_cache(free) } else { cap }
+    if base < 256u64 || base > reference_cache(free) { fail std.sys.io(.Invalid, "unsafe cache budget") }
+    let cache = if name == "adaptive-cache" || combined { experiment_cache(ctx, free, base) } else { base }
+    let draft = if name == "adaptive-mtp" || combined { values.draft } else { 2u64 }
+    let batch = if name == "adaptive-batch" || combined { values.batch } else { 4096u64 }
+    let threads = if name == "adaptive-threads" || combined { values.threads } else { 8u64 }
+    std.sys.Stdio.write_out(std.bytes.of_str("$cache $draft $batch $threads\n"))?
+}
+
+test "cache matches qualified Windows runs and preserves safety floor" {
+    assert reference_cache(8499u64) == 0u64
+    assert reference_cache(8500u64) == 1472u64
+    assert reference_cache(9027u64) == 2240u64
+    assert reference_cache(9691u64) == 2880u64
+    assert reference_cache(11962u64) == 5200u64
+    assert experiment_cache(32768u64, 9691u64, 2880u64) == 3136u64
+    assert experiment_cache(262144u64, 9691u64, 2880u64) == 2880u64
+    assert experiment_cache(32768u64, 8500u64, 2880u64) == 0u64
+    assert experiment_cache(32768u64, 12000u64, 5200u64) == 5200u64
+}
+
+test "benchmark options are bounded" {
+    assert valid_tuning(reference_tuning())
+    assert !valid_tuning(Tuning { draft: 5u64, batch: 4096u64, threads: 8u64 })
+    assert !valid_tuning(Tuning { draft: 2u64, batch: 999u64, threads: 8u64 })
+    assert !valid_tuning(Tuning { draft: 2u64, batch: 4096u64, threads: 0u64 })
+}
