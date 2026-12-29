@@ -87,9 +87,11 @@ python3 -B tests/client-smoke.py hermes http://127.0.0.1:PORT/v1 --context 26214
 
 A client will refuse an unreachable/wrong endpoint, a different model, wrong context, or
 reserved port. No existing profile, token, hooks, external model fallback or benchmark.
-Hermes uses explicit custom endpoint + safe mode and a deliberately absent toolset; Pi
-disables all tools and extension/session/context loading. These client runs remain pending
-independent client qualification. Do not expose a listener to LAN or change networking if WSL cannot
+Hermes uses safe mode and an empty toolset. Pi runs offline with a temporary profile,
+disabled built-ins and MCP, and only the in-memory ping extension. Its RPC test requires
+streamed text, a successful ping, an aborted generation and a fresh correct response.
+Run `python3 -B tests/pi-fixture.py` with Pi 1.12.0 to check the client against a synthetic
+loopback server. Real-model client acceptance remains pending. Do not expose a listener to LAN or change networking if WSL cannot
 reach Windows loopback.
 
 ## Test status (2026-12-29)

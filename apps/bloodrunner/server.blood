@@ -23,18 +23,18 @@ priv fn child_environment() -> Vec<str> needs { std.sys.Env } {
     result
 }
 
-pub fn server_command(exe: str, weights: str, cwd: str, port: u16, ctx: u64, cache: u64) -> std.sys.Command {
+pub fn server_command(exe: str, weights: str, cwd: str, port: u16, ctx: u64, cache: u64, tuning: Tuning) -> std.sys.Command {
     let command = std.sys.command(exe)
     command.cwd = cwd.clone()
     command.args = [
         "-m", weights.clone(), "-a", model_alias, "-ngl", "99", "-fa", "on",
         "-c", "$ctx", "-ctk", "q4_0", "-ctv", "q4_0", "--parallel", "1",
-        "--fit", "off", "--jinja", "-b", "4096", "-ub", "4096", "-t", "8", "-tb", "8",
+        "--fit", "off", "--jinja", "-b", "${tuning.batch}", "-ub", "${tuning.batch}", "-t", "${tuning.threads}", "-tb", "${tuning.threads}",
         "-cmoe", "-lm", "none", "--verbosity", "4", "--moe-cache-mib", "$cache",
         "--moe-cache-cpu-share", "0", "--no-context-shift", "--cache-ram", "0",
         "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0",
         "--host", "127.0.0.1", "--port", "$port", "--cors-origins", "localhost",
-        "-bs", "--spec-type", "draft-mtp", "--spec-draft-n-max", "2"
+        "-bs", "--spec-type", "draft-mtp", "--spec-draft-n-max", "${tuning.draft}"
     ]
     command
 }
@@ -143,6 +143,7 @@ pub struct ServeConfig {
     cache: u64,
     ready_seconds: u64,
     hold_seconds: u64,
+    tuning: Tuning,
 }
 
 pub fn supervise(config: ServeConfig) needs { std.sys.Process, std.sys.Env, std.sys.Net, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.json.Bad } {
@@ -153,7 +154,7 @@ pub fn supervise(config: ServeConfig) needs { std.sys.Process, std.sys.Env, std.
         fail std.sys.io(.Invalid, "executable/weights missing or stop file already exists")
     }
     let port = choose_port()?
-    let command = server_command(config.exe, config.weights, config.cwd, port, config.ctx, config.cache)
+    let command = server_command(config.exe, config.weights, config.cwd, port, config.ctx, config.cache, config.tuning)
     command.env = .Some(child_environment())
     let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Capture, own_group: true, reset_sigpipe: true }
     let child = std.sys.spawn_io(command, options)?
@@ -196,7 +197,7 @@ pub fn supervise(config: ServeConfig) needs { std.sys.Process, std.sys.Env, std.
 }
 
 test "preset is literal and loopback only" {
-    let cmd = server_command("C:\\Local engines\\llama-server.exe", "C:\\model file.gguf", "C:\\Local engines", 19001u16, 262144u64, 1664u64)
+    let cmd = server_command("C:\\Local engines\\llama-server.exe", "C:\\model file.gguf", "C:\\Local engines", 19001u16, 262144u64, 1664u64, reference_tuning())
     assert cmd.program == "C:\\Local engines\\llama-server.exe"
     assert cmd.args[1] == "C:\\model file.gguf"
     assert cmd.args.contains("127.0.0.1")

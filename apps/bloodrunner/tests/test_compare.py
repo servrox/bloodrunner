@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from compare import compare
+from compare import compare, confirm
+from copy import deepcopy
 
 
 class Comparison(unittest.TestCase):
@@ -44,6 +45,40 @@ class Comparison(unittest.TestCase):
         self.rows[1]["snapshots"] = []
         with self.assertRaises(ValueError):
             compare(self.rows[1:])
+
+    def pairs(self):
+        pair = deepcopy(self.rows[1:])
+        for row in pair:
+            row.update(revision="test", launch=dict(pair="a", released=True, exit_code=0,
+                       order="patched,bloodrunner", profile={"cache": 2048}, preset="reference",
+                       replay=False, shards=["a","b"], supervisor_sha256="supervisor",
+                       vocab_sha256="vocab", kernels="flags"))
+        for sample in pair[1]["samples"]:
+            sample["decode_tps"] = 21
+        reverse = deepcopy(pair[::-1])
+        for row in reverse:
+            row["launch"].update(pair="b", order="bloodrunner,patched")
+        return [pair, reverse]
+
+    def test_repeatability(self):
+        pairs = self.pairs()
+        self.assertIn("gate passed", confirm(pairs))
+        for key, value in (("ttft_ms", 11), ("total_ms", 530), ("decode_tps", 20.8)):
+            pairs = self.pairs()
+            for sample in pairs[1][0]["samples"]:
+                sample[key] = value
+            self.assertIn("Inconclusive", confirm(pairs))
+        pairs = self.pairs()
+        pairs[1][0]["samples"][0]["decode_tps"] = 25
+        self.assertIn("Inconclusive", confirm(pairs))
+
+    def test_reject_reused_or_mismatched_runs(self):
+        for key, value in (("pair", "a"), ("profile", {"cache": 256}), ("released", False),
+                           ("shards", ["a","c"]), ("order", "patched,bloodrunner")):
+            pairs = self.pairs()
+            pairs[1][1]["launch"][key] = value
+            with self.assertRaises(ValueError):
+                confirm(pairs)
 
     def test_table(self):
         self.assertIn("| patched | 10.00 | 500.00 | 100.00 | 20.00 | — |", compare(self.rows))

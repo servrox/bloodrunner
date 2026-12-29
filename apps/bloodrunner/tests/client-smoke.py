@@ -24,7 +24,11 @@ def validate_endpoint(url: str) -> str:
 
 
 def verified_endpoint(url: str, ctx: int) -> None:
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
     with opener.open(url + "/models", timeout=5) as response:
         if json.load(response)["data"][0]["id"] != MODEL:
             raise RuntimeError("model alias mismatch")
@@ -41,6 +45,68 @@ def isolated_env(home: Path) -> dict[str, str]:
                NO_PROXY="127.0.0.1,localhost", no_proxy="127.0.0.1,localhost",
                DO_NOT_TRACK="1", PYTHONNOUSERSITE="1")
     return env
+
+
+def pi_turn(process, prompt, *, cancel=False, tool=False):
+    def send(command):
+        process.stdin.write(json.dumps(command).encode() + b"\n")
+        process.stdin.flush()
+
+    send({"type": "prompt", "message": prompt})
+    streamed = interrupted = False
+    calls = 0
+    answer = ""
+    for line in process.stdout:
+        event = json.loads(line)
+        kind = event["type"]
+        if kind == "response" and not event["success"]:
+            raise RuntimeError("Pi rejected RPC request")
+        if kind == "message_update":
+            delta = event["assistantMessageEvent"]
+            if delta["type"] == "text_delta" and delta["delta"]:
+                streamed = True
+                if cancel and not interrupted:
+                    send({"type": "abort"})
+                    interrupted = True
+        if kind == "tool_execution_end":
+            calls += 1
+            if (not tool or calls > 1 or event["toolName"] != "ping" or event["isError"]
+                    or event["result"]["content"][0]["text"] != "PONG_7"):
+                raise RuntimeError("Unexpected Pi tool result")
+        if kind == "message_end" and event["message"]["role"] == "assistant":
+            msg = event["message"]
+            answer = "".join(p["text"] for p in msg["content"] if p["type"] == "text")
+            if msg.get("stopReason") == "error":
+                raise RuntimeError("Pi provider error")
+        if kind == "agent_settled":
+            expected = "PONG_7" if tool else "BLOODRUNNER_OK"
+            if (not streamed or event["aborted"] != cancel or calls != int(tool)
+                    or (not cancel and answer.strip() != expected)):
+                raise RuntimeError("Pi stream, abort, tool or answer mismatch")
+            return
+    raise RuntimeError("Pi exited before completing the request")
+
+
+def qualify_pi(args, home, env):
+    from threading import Timer
+
+    with subprocess.Popen(args, cwd=home, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.DEVNULL) as process:
+        timer = Timer(120, process.kill)
+        timer.start()
+        try:
+            pi_turn(process, PROMPT)
+            pi_turn(process, "Call ping once with value 7. Reply only with its result. /no_think", tool=True)
+            pi_turn(process, "Write the numbers 1 to 200 in full, one per line. /no_think", cancel=True)
+            pi_turn(process, PROMPT)
+            process.stdin.close()
+            if process.wait(timeout=5):
+                raise RuntimeError("Pi shutdown failed")
+        finally:
+            timer.cancel()
+            if process.poll() is None:
+                process.kill()
+    print("PI_OK STREAM_OK PING_OK CANCEL_OK RECOVERY_OK")
 
 
 def run_client(client: str, url: str, ctx: int) -> None:
@@ -60,9 +126,13 @@ def run_client(client: str, url: str, ctx: int) -> None:
                 "models": [{"id": MODEL, "contextWindow": ctx, "maxTokens": 256}],
             }}}))
             env.update(PI_CODING_AGENT_DIR=str(agent), BLOODRUNNER_LOCAL_TOKEN="bloodrunner-local")
-            args = [executable, "--no-session", "--no-tools", "--no-extensions", "--no-skills", "--no-context-files",
-                    "--thinking", "off", "--mode", "json", "-p", "--provider", "bloodrunner-local",
-                    "--model", MODEL, PROMPT]
+            env["PI_OFFLINE"] = "1"
+            args = [executable, "--no-session", "--no-builtin-tools", "--no-mcp",
+                    "--no-extensions", "-e", str(Path(__file__).resolve().with_name("ping.mjs")),
+                    "--tools", "ping", "--no-skills", "--no-context-files", "--no-prompt-templates",
+                    "--thinking", "off", "--mode", "rpc", "--provider", "bloodrunner-local",
+                    "--model", MODEL]
+            return qualify_pi(args, home, env)
         else:
             hermes = home / "hermes"
             hermes.mkdir(mode=0o700)
@@ -74,20 +144,7 @@ def run_client(client: str, url: str, ctx: int) -> None:
         run = subprocess.run(args, cwd=home, env=env, capture_output=True, text=True, timeout=60, check=False)
         if run.returncode:
             raise RuntimeError(f"{client} failed with exit {run.returncode}; no fallback attempted")
-        if client == "pi":
-            replies = []
-            for line in run.stdout.splitlines():
-                try:
-                    event = json.loads(line)
-                except ValueError:
-                    continue
-                message = event.get("message", {})
-                if event.get("type") == "message_end" and message.get("role") == "assistant":
-                    replies.append("".join(part.get("text", "") for part in message.get("content", [])
-                                           if part.get("type") == "text"))
-            correct = bool(replies) and replies[-1].strip() == "BLOODRUNNER_OK"
-        else:
-            correct = any(line.strip() == "BLOODRUNNER_OK" for line in run.stdout.splitlines())
+        correct = any(line.strip() == "BLOODRUNNER_OK" for line in run.stdout.splitlines())
         if not correct:
             raise RuntimeError(f"{client} did not return the expected final response")
         print(f"{client.upper()}_OK")

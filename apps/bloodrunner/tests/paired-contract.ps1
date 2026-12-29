@@ -1,0 +1,60 @@
+param([string]$Bloodrunner,[string]$Fixture,[string]$RunRoot)
+$ErrorActionPreference='Stop'
+. "$PSScriptRoot/../scripts/paired-engine.ps1"
+$Context=32768
+$CacheMiB=2240
+$Draft=3
+$Batch=2048
+$Threads=4
+$IdleUntil=[DateTimeOffset]::UtcNow.AddMinutes(2)
+$kernels=@{}
+$checks=@{
+  reference='2240 2 4096 8'
+  'adaptive-cache'='2496 2 4096 8'
+  'adaptive-batch'='2240 2 2048 8'
+  'adaptive-mtp'='2240 3 4096 8'
+  'adaptive-threads'='2240 2 4096 4'
+  combined='2496 3 2048 4'
+}
+foreach ($mode in $checks.Keys) {
+  $t=Get-Profile $mode 9027
+  if ("$($t.cache) $($t.draft) $($t.batch) $($t.threads)" -ne $checks[$mode]) { throw "Bad profile $mode" }
+}
+$root=(New-Item -ItemType Directory -Path $RunRoot).FullName
+$files=@{exe=$Fixture;weights="$root\model fixture.gguf";cuda=$env:SystemRoot;curl="$env:SystemRoot\System32\curl.exe"}
+[IO.File]::WriteAllText($files.weights,'fixture')
+foreach ($candidate in 'patched','bloodrunner') {
+  $dir=(New-Item -ItemType Directory -Path "$root/$candidate").FullName
+  $code=Invoke-OwnedEngine $candidate (Get-Profile combined 9027) $dir {
+    param($port,$childId)
+    $state=Invoke-RestMethod "http://127.0.0.1:$port/props" -NoProxy -TimeoutSec 3
+    if ($state.default_generation_settings.n_ctx -ne 32768) { throw 'Context mismatch' }
+    $line=(Get-CimInstance Win32_Process -Filter "ProcessId=$childId").CommandLine.Replace('"','')
+    foreach ($flag in '--spec-draft-n-max 3','--moe-cache-mib 2496','-ub 2048','-t 4') {
+      if (!$line.Contains($flag)) { throw "Missing $flag" }
+    }
+  }
+  if ($candidate -eq 'bloodrunner' -and $code -ne 0) { throw 'Bad exit' }
+  $failed=(New-Item -ItemType Directory -Path "$root/$candidate-failure").FullName
+  try {
+    Invoke-OwnedEngine $candidate (Get-Profile reference 9027) $failed { throw 'Simulated cancellation' }
+    throw 'Cancellation ignored'
+  } catch { if ($_.Exception.Message -ne 'Simulated cancellation') { throw } }
+  "$candidate launch and cancellation PASS"
+}
+
+$rows=foreach ($candidate in 'patched','bloodrunner') {
+  @{
+    candidate=$candidate;engine_sha256='fixture';context=32768;prompt_tokens=2048
+    input_sha256='test';seed=77;output_tokens=128
+    snapshots=@(@{gpu='fixture';driver='0'})*5
+    samples=@(@{output_sha256='fixture'})*3
+    summary=@{decode_tps=100;prefill_tps=200;ttft_ms=10;total_ms=1000}
+  }
+}
+Save-PairReport $rows $root | Out-Null
+if (!(Test-Path "$root/pair.json") -or !(Test-Path "$root/comparison.md")) { throw 'Report missing' }
+$rows[1].samples[0].output_sha256='changed'
+try { Save-PairReport $rows $root; throw 'Accepted different outputs' }
+catch { if ($_.Exception.Message -ne 'Output token mismatch') { throw } }
+'Paired report PASS'
