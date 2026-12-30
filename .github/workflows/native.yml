@@ -48,10 +48,16 @@ jobs:
           $env:BLOOD_TOOLCHAIN = 'local'
           $env:BLOOD_OFFLINE = '1'
           & $blood --version
-          & $blood --db "$env:RUNNER_TEMP/app-db" build bloodrunner.main --dev -o "$PWD/bloodrunner.exe"
-          Push-Location tests/fixture
-          & $blood --db "$env:RUNNER_TEMP/fixture-db" build fixture.main --dev -o "$PWD/bloodrunner-fixture.exe"
-          Pop-Location
+          # Independent compiler stores and outputs let both binaries build together.
+          $fixture = Start-Process -FilePath $blood -WorkingDirectory "$PWD/tests/fixture" -NoNewWindow -PassThru -ArgumentList @(
+            '--db', "`"$env:RUNNER_TEMP/fixture-db`"", 'build', 'fixture.main', '--dev', '-o', 'bloodrunner-fixture.exe'
+          )
+          try {
+            & $blood --db "$env:RUNNER_TEMP/app-db" build bloodrunner.main --dev -o "$PWD/bloodrunner.exe"
+          } finally {
+            $fixture.WaitForExit()
+          }
+          if ($fixture.ExitCode -ne 0) { throw "Fixture build failed with exit code $($fixture.ExitCode)" }
       - name: Validate offline chat and measurement contracts
         run: |
           ./tests/chat-contract.ps1
