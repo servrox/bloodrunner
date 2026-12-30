@@ -73,12 +73,19 @@ class Comparison(unittest.TestCase):
         self.assertIn("Inconclusive", confirm(pairs))
 
     def test_reject_reused_or_mismatched_runs(self):
-        for key, value in (("pair", "a"), ("profile", {"cache": 256}), ("released", False),
+        pairs = self.pairs()
+        for row in pairs[1]:
+            row["launch"]["pair"] = "a"
+        with self.assertRaisesRegex(ValueError, "Duplicate run"):
+            confirm(pairs)
+
+        for key, value in (("pair", "different"), ("profile", {"cache": 256}), ("released", False),
                            ("shards", ["a","c"]), ("order", "patched,bloodrunner")):
-            pairs = self.pairs()
-            pairs[1][1]["launch"][key] = value
-            with self.assertRaises(ValueError):
-                confirm(pairs)
+            with self.subTest(key=key):
+                pairs = self.pairs()
+                pairs[1][1]["launch"][key] = value
+                with self.assertRaises(ValueError):
+                    confirm(pairs)
 
     def test_table(self):
         self.assertIn("| patched | 10.00 | 500.00 | 100.00 | 20.00 | — |", compare(self.rows))
