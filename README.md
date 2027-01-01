@@ -60,8 +60,8 @@ Model weights and CUDA runtime libraries are not bundled. The preview does not c
 | Native synthetic start, stop, restart, failure and cancellation | 4/4 scenarios passed |
 | Linux x64 build | Verified |
 | [Windows 32K and 256K real-model smoke](apps/bloodrunner/README.md#windows-32k-and-256k-smoke) | Chat, SSE, tool call and shutdown passed |
-| Local agent integration | Pending |
-| Measurement against the patched reference | Pending |
+| Local agent integration | Pi streaming, ping, cancellation and recovery passed at 32K |
+| [RTX 4070 baseline](apps/bloodrunner/docs/comparison.md#first-rtx-4070-pair) | One reference pair measured, reverse order pending |
 
 The reference is [sudoingX's patched llama.cpp](packages/llama-cpp-patched/README.md), pinned to an exact revision with reproducible MSVC fixes. Its upstream [Qwen4 MTP experiments](https://github.com/sudoingX/qwen4-35b-mtp/tree/649abf0c5b60149034f8558efc8561bd0c250afc) motivate our benchmark design, not our performance claims. See [the comparison protocol](apps/bloodrunner/docs/comparison.md) for controlled A/B testing.
 
@@ -76,4 +76,4 @@ The reference is [sudoingX's patched llama.cpp](packages/llama-cpp-patched/READM
 
 [Architecture](docs/architecture.md) · [Engineering setup](docs/setup-prompt.md) · [Reuse and attribution](apps/bloodrunner/docs/reuse.md)
 
-Early prototype, not production-ready. No performance number is attributed to Bloodrunner before real matched-model measurements. No weights, credentials, private configuration or binaries are committed to Git. Third-party components retain their original licenses; the project-level distribution license is pending.
+Early prototype, not production-ready. No repeatable acceleration has been demonstrated. No weights, credentials, private configuration or binaries are committed to Git. Third-party components retain their original licenses; the project-level distribution license is pending.

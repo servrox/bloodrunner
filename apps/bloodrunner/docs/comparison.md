@@ -1,6 +1,27 @@
 # Controlled comparison protocol
 
-No Bloodrunner throughput result has been qualified yet. First achieve real native Windows model parity, chat, streaming, tools and client acceptance. Then obtain explicit approval for a bounded timed idle window; complete both sides before repeats. Match model digests, input token IDs, sampling, output tokens, actual context occupancy and capacity, cache and speculative settings. Record TTFT, prefill/decode, total latency, RAM/VRAM, MTP acceptance, cache and PCIe, clocks, power/thermal limits and task correctness. Record hardware, driver, runtime, exact source and artifact hashes. Keep Linux/WSL and native Windows separate. Compare each incremental replacement with the same pinned reference. Historical results and target hypotheses are not current performance proof.
+## First RTX 4070 pair
+
+On December 29, 2026, the patched Windows server ran first, followed by the same binary under Bloodrunner. Both used the reference preset. Each median covers three requests after one warmup, with a repeated synthetic prompt of 2,048 tokens in a 32,768-token window and 128 generated tokens. All six output token sequences matched.
+
+| Metric | Direct | Supervised |
+|---|---:|---:|
+| Decode (tokens/s) | 168.57 | 160.22 |
+| Prefill (tokens/s) | 1,982.22 | 1,970.59 |
+| Time to first token (ms) | 1,037.35 | 1,043.45 |
+| Request duration (ms) | 1,790.62 | 1,809.97 |
+| Draft acceptance | 84.04% | 84.04% |
+
+Supervised median decode was 4.96% lower. The supervised samples ranged from 155.92 to 166.18 tokens/s (6.40% of the median), compared with 167.07 to 169.21 directly (1.27%). One launch order cannot isolate supervisor overhead from run-to-run variation. Repeat in reverse order before drawing conclusions.
+
+- Build `9cbde436c7860c243157f1799063dba48482244c`, RTX 4070, Windows driver 610.88.
+- Supervisor SHA-256 `b63e6867c3fcfd9947488633f8c00f88da0f7b76bd234ff6fc4cd3ebf176e1b7`.
+- Same [server and verified shards](../README.md#windows-32k-and-256k-smoke), kernel settings and draft vocabulary. Both engines reported a 2,496.22 MiB expert cache for the requested 2,496 MiB.
+- Greedy sampling, seed 77, q4_0 KV, draft limit 2, batch and microbatch 4,096, eight threads.
+
+## Measurement protocol
+
+Obtain explicit approval for a timed idle window. Match model digests, input token IDs, sampling, output tokens, actual context occupancy and capacity, cache and speculative settings. Record TTFT, prefill/decode, total latency, RAM/VRAM, MTP acceptance, cache and PCIe, clocks, power/thermal limits and task correctness. Record hardware, driver, runtime, exact source and artifact hashes. Keep Linux/WSL and native Windows separate. Compare each incremental replacement with the same pinned reference. Historical results and target hypotheses are not current performance proof.
 
 ## Upstream RTX 3060 results
 
@@ -11,7 +32,7 @@ In [sudoingX’s Hermes demonstration](https://x.com/sudoingX/status/21365300301
 | Single chat using `probe.py` | 262,144 tokens | 121.4 tokens/s |
 | Retrieval with a nearly full window | 262,144 tokens | 101.8 tokens/s |
 
-The second workload recovered all six embedded codes. Both rates describe generation after prompt processing. Neither measures time to first token or end-to-end agent latency. The often-cited 170.5 tokens/s result used the official model and a different 32K preset. All three figures come from upstream. Bloodrunner has no measured RTX 4070 inference rate yet.
+The second workload recovered all six embedded codes. Both rates describe generation after prompt processing. Neither measures time to first token or end-to-end agent latency. The often-cited 170.5 tokens/s result used the official model and a different 32K preset. All three figures come from upstream. Different prompts and settings prevent a direct comparison with the RTX 4070 pair above.
 
 ## Which settings carry over?
 

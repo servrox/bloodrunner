@@ -51,11 +51,15 @@ $rows=foreach ($candidate in 'patched','bloodrunner') {
     candidate=$candidate;engine_sha256='fixture';context=32768;prompt_tokens=2048
     input_sha256='test';seed=77;output_tokens=128
     snapshots=@(@{gpu='fixture';driver='0'})*5
-    samples=@(@{output_sha256='fixture'})*3
+    samples=@(@{output_sha256='fixture';decode_tps=168.574523;prefill_tps=200;ttft_ms=10;total_ms=1000})*3
     summary=@{decode_tps=100;prefill_tps=200;ttft_ms=10;total_ms=1000}
   }
 }
+$rows[1].samples[0].decode_tps=160.219210
 Save-PairReport $rows $root | Out-Null
+if (!(Select-String -Quiet -SimpleMatch -Path "$root/comparison.md" -Pattern '168.57 | 160.22 | -4.96%')) {
+  throw 'Report must calculate changes before rounding'
+}
 if (!(Test-Path "$root/pair.json") -or !(Test-Path "$root/comparison.md")) { throw 'Report missing' }
 $rows[1].samples[0].output_sha256='changed'
 try { Save-PairReport $rows $root; throw 'Accepted different outputs' }
