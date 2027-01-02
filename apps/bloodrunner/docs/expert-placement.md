@@ -11,9 +11,10 @@ The fork [moves the last eligible layers](https://github.com/sudoingX/llama.cpp/
 ## Lessons from comparable implementations
 
 - **Mixtral offloading** assigns [one eviction group per layer](https://github.com/dvmazur/mixtral-offloading/blob/ce545188b804238f0b23a59fc45e6a8f8b390c40/src/build_model.py#L220-L233) and [evicts the least recently used expert](https://github.com/dvmazur/mixtral-offloading/blob/ce545188b804238f0b23a59fc45e6a8f8b390c40/src/expert_cache.py#L23-L50). It can [serve resident experts first while queuing a bounded number of transfers](https://github.com/dvmazur/mixtral-offloading/blob/ce545188b804238f0b23a59fc45e6a8f8b390c40/src/expert_cache.py#L135-L189). If persistent misses rise, inspect which layers lose residency before testing a per-layer allowance. Evaluate transfer overlap separately with a GPU trace.
-- **MoE-Infinity** tracks [prefill and decode counts separately per request](https://arxiv.org/html/2401.14361v3#S4.SS3) and [prioritizes early layers](https://arxiv.org/html/2401.14361v3#S4.SS6) because later layers offer more time to prefetch. Compare the first decode steps with steady state before adding any predictor.
+- **MoE-Infinity** tracks [prefill and decode counts separately per request](https://arxiv.org/html/2401.14361v3#S4.SS3) and [prioritizes early layers](https://arxiv.org/html/2401.14361v3#S4.SS6) because later layers offer more time to prefetch. Compare the first decode steps with steady state before adding any predictor. The [phase policy](https://github.com/EfficientMoE/MoE-Infinity/blob/b2090f1d5b172201cb1353973d31ba597e672496/core/prefetch/expert_policy.h#L23-L37) has separate admission settings and access counters. Its [offline simulator](https://github.com/EfficientMoE/MoE-Infinity/blob/b2090f1d5b172201cb1353973d31ba597e672496/benchmarks/cache_simulator/README.md#L1-L24) compares eviction policies on the same recorded routes. A replay could screen alternatives cheaply. Final timing still needs the real graph.
+- **KTransformers** [ranks individual experts across all layers](https://github.com/kvcache-ai/ktransformers/blob/3b0ae721551a8077283c2904bf922e59309f99d9/kt-kernel/python/experts_base.py#L439-L490) using activation counts and a fixed GPU budget. Its [placement options](https://github.com/kvcache-ai/ktransformers/blob/3b0ae721551a8077283c2904bf922e59309f99d9/doc/en/kt-kernel/experts-sched-Tutorial.md#L98-L132) provide useful controls. Compare frequency ranking with a uniform allocation on different prompts from those used to collect the counts. Our group totals alone cannot identify individual hot experts.
 
-These are design references only. The inspected [Mixtral revision uses MIT](https://github.com/dvmazur/mixtral-offloading/blob/ce545188b804238f0b23a59fc45e6a8f8b390c40/LICENSE) and [MoE-Infinity revision uses Apache-2.0](https://github.com/EfficientMoE/MoE-Infinity/blob/b2090f1d5b172201cb1353973d31ba597e672496/LICENSE).
+These are design references only. The inspected [Mixtral revision uses MIT](https://github.com/dvmazur/mixtral-offloading/blob/ce545188b804238f0b23a59fc45e6a8f8b390c40/LICENSE) and [MoE-Infinity revision uses Apache-2.0](https://github.com/EfficientMoE/MoE-Infinity/blob/b2090f1d5b172201cb1353973d31ba597e672496/LICENSE). The [KTransformers revision uses Apache-2.0](https://github.com/kvcache-ai/ktransformers/blob/3b0ae721551a8077283c2904bf922e59309f99d9/LICENSE). No code from these three projects is bundled.
 
 ## Bloodrunner trial
 
@@ -22,6 +23,10 @@ The paired run at `4447401` on January 2, 2027 used 2,048 input tokens, 128 gene
 In each of the two observed warm intervals per launch, the 28 persistent layers needed zero uploads. The 12 borrowed layers needed 637 uploads each interval. This is a repeated synthetic prompt, so cross-request reuse may be unusually high.
 
 The [Blood placement experiment](../../../packages/expert-schedule/README.md#preserve-experts-across-prefill) changes the number of layers assigned to each group while keeping the original eviction logic, both passes and all slots. It borrows the idea of grouping by layer from Mixtral and uses the prefill boundary to distinguish reusable weights from overwritten ones. It introduces no external dependency.
+
+## Measurement caveat
+
+The pinned engine already has an expert trace. [Enabling it disables in-graph lookups](https://github.com/sudoingX/llama.cpp/blob/8326b562193de2755c46e908ac4809fec089aa58/src/llama-moe-cache.cpp#L1385-L1397). Use a separate diagnostic run for routing data and keep tracing off in timed comparisons. Replaying a trace measures cache behavior only. An offline estimate must account for temporary storage being reused at prefill.
 
 ## Evidence to collect
 
