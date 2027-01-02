@@ -56,3 +56,24 @@ try {
   if ($job) { Remove-Job $job -Force }
 }
 'Measurement contract PASS'
+
+. "$PSScriptRoot/../scripts/gpu-trace.ps1"
+$origin=[DateTimeOffset]::ParseExact('2027/01/02 12:00:00.000','yyyy/MM/dd HH:mm:ss.fff',[cultureinfo]::InvariantCulture)
+$windows=@(
+  @{started_utc=$origin.ToUniversalTime().ToString('o');ttft_ms=200;total_ms=400}
+  @{started_utc=$origin.AddSeconds(1);ttft_ms=200;total_ms=400}
+)
+$lines=foreach ($ms in -50,0,200,400,800,1100,1300,1450) {
+  $date=$origin.AddMilliseconds($ms).ToString('yyyy/MM/dd HH:mm:ss.fff',[cultureinfo]::InvariantCulture)
+  "$date, P2, 2820, 10000, 93, 128.4, 215.0, 49, 11000, Active, Not Active, Not Active, Not Active, Not Active, 10"
+}
+$points=@(Convert-GpuTrace ($lines -join [char]10) $windows)
+Assert-GpuCoverage $points $windows
+$single=@(Convert-GpuTrace ($lines -join [char]10) @($windows[0]))
+if ($single.Count -ne 2) { throw 'Missing single-window readings' }
+if ($points.Count -ne 4 -or $points[1].phase -ne 'decode' -or $points[2].sample -ne 2 -or $points[1].power_cap -ne 'Active') {
+  throw 'Incorrect GPU phase assignment'
+}
+try { Assert-GpuCoverage $points[0..2] $windows; throw 'Missing coverage accepted' }
+catch { if ($_.Exception.Message -notlike 'No GPU clock reading*') { throw } }
+'GPU trace contract PASS'

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from compare import compare, confirm
+from compare import compare, confirm, select_trials
 from copy import deepcopy
 
 
@@ -86,6 +86,73 @@ class Comparison(unittest.TestCase):
                 pairs[1][1]["launch"][key] = value
                 with self.assertRaises(ValueError):
                     confirm(pairs)
+
+    def test_trace(self):
+        pairs = self.pairs()
+        for pair in pairs:
+            for row in pair:
+                row["gpu_trace"] = [
+                    dict(sample=i, phase=phase, sm_mhz="1600", watts="98.25", power_cap="Active")
+                    for i in (1, 2, 3) for phase in ("prefill", "decode")
+                ]
+        self.assertIn("gate passed", confirm(pairs))
+        self.assertIn("power_cap", compare(pairs[0]))
+        for point in pairs[0][1]["gpu_trace"]:
+            point["sm_mhz"] = "1900"
+        self.assertIn("clock mismatch", confirm(pairs))
+        self.assertIn("Inconclusive", confirm(pairs))
+        pairs[0][1]["gpu_trace"].pop()
+        with self.assertRaises(ValueError):
+            confirm(pairs)
+        del pairs[0][1]["gpu_trace"]
+        with self.assertRaises(ValueError):
+            confirm(pairs)
+
+    def trial(self, key, value, preset, rate=21):
+        pairs = self.pairs()
+        for pair in pairs:
+            for row in pair:
+                info = row["launch"]
+                info["pair"] += f"-{key}-{value}"
+                info["profile"] = dict(cache=2496, threads=8, batch=4096, draft=2)
+                if row["candidate"] == "bloodrunner":
+                    info["profile"][key] = value
+                    info["preset"] = preset
+                    for sample in row["samples"]:
+                        sample["decode_tps"] = rate
+                row["gpu_trace"] = [
+                    dict(sample=i, phase=phase, sm_mhz="1600", watts="85")
+                    for i in (1, 2, 3) for phase in ("prefill", "decode")
+                ]
+        return pairs
+
+    def test_select_independent_winners_and_keep_defaults(self):
+        draft = self.trial("draft", 3, "adaptive-mtp")
+        better = self.trial("draft", 4, "adaptive-mtp", rate=22)
+        threads = self.trial("threads", 12, "adaptive-threads")
+        cache = self.trial("cache", 2752, "adaptive-cache", rate=20.4)
+        control = self.trial("draft", 2, "reference", rate=23)
+        self.assertIn("needs the opposite order", select_trials(draft[:1]))
+        self.assertNotIn("-Preset combined", select_trials(draft + better + control))
+        result = select_trials(draft + better + threads + cache + control)
+        self.assertIn("-Preset combined -TrialCacheMiB 2496 -Draft 4 -Batch 4096 -Threads 12", result)
+        better[1][0]["samples"][0]["decode_tps"] = 30
+        self.assertIn("-Draft 3 ", select_trials(draft + better + threads))
+
+    def test_selection_rejects_mixed_evidence(self):
+        trial = self.trial("draft", 3, "adaptive-mtp")
+        with self.assertRaises(ValueError):
+            select_trials(trial + trial)
+        for key, value in (("engine_sha256", "other"), ("revision", "other"), ("seed", 42)):
+            other = self.trial("batch", 1024, "adaptive-batch")
+            for pair in other:
+                for row in pair:
+                    row[key] = value
+            with self.assertRaises(ValueError):
+                select_trials(trial + other)
+        trial[0][1]["launch"]["profile"]["threads"] = 4
+        with self.assertRaises(ValueError):
+            select_trials(trial)
 
     def test_table(self):
         self.assertIn("| patched | 10.00 | 500.00 | 100.00 | 20.00 | — |", compare(self.rows))

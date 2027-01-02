@@ -62,6 +62,7 @@ jobs:
         run: |
           ./tests/chat-contract.ps1
           ./tests/measurement-contract.ps1
+          ./tests/sweep-contract.ps1 -RunRoot "$env:RUNNER_TEMP/sweep test"
       - name: Check paired launches, cancellation and reporting
         run: |
           ./tests/paired-contract.ps1 -Bloodrunner (Resolve-Path bloodrunner.exe).Path -Fixture (Resolve-Path tests/fixture/bloodrunner-fixture.exe).Path -RunRoot "$env:RUNNER_TEMP/paired test"

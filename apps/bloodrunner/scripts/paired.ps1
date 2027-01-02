@@ -12,9 +12,11 @@ param(
   [ValidateSet(32768,262144)][int]$Context=32768,
   [ValidateSet(2048,32000,64000,256000)][int]$Depth=2048,
   [ValidateRange(0,5200)][int]$CacheMiB=0,
+  [ValidateRange(0,5200)][int]$TrialCacheMiB=0,
   [ValidateRange(1,4)][int]$Draft=3,
   [ValidateSet(1024,2048,4096)][int]$Batch=2048,
   [ValidateSet(4,8,12)][int]$Threads=4,
+  [switch]$GpuTrace,
   [switch]$Reverse,
   [switch]$Replay
 )
@@ -34,6 +36,9 @@ function Assert-Available {
   if ($ram -lt 32768) { throw 'Insufficient available RAM for a clean comparison' }
   $free
 }
+if ($TrialCacheMiB -and ($TrialCacheMiB -lt 256 -or $Preset -notin 'adaptive-cache','combined')) {
+  throw 'Trial cache requires a cache experiment and at least 256 MiB'
+}
 if (!$IsWindows -or $Depth+128 -gt $Context) { throw 'Invalid platform or capacity' }
 $mutex=[Threading.Mutex]::new($false,'Local\BloodrunnerInferenceOwner')
 $owned=$false
@@ -50,8 +55,8 @@ try {
   $order=if ($Reverse) { 'bloodrunner','patched' } else { 'patched','bloodrunner' }
   $runId=[guid]::NewGuid().ToString()
   $reference=Get-Profile reference $free
-  $trial=Get-Profile $Preset $free
-  if ($Preset -ne 'reference' -and !(Compare-Object @($reference.Values | Sort-Object) @($trial.Values | Sort-Object))) {
+  $trial=Get-Profile $Preset $free $TrialCacheMiB
+  if ($Preset -ne 'reference' -and !($reference.Keys | Where-Object { $reference[$_] -ne $trial[$_] })) {
     throw 'Preset has no effect in this configuration'
   }
   $vocabHash=(Get-FileHash -LiteralPath $files.vocab).Hash
@@ -61,7 +66,8 @@ try {
   foreach ($candidate in $order) {
     $free=Assert-Available
     $mode=if ($candidate -eq 'patched' -and !$Replay) { 'reference' } else { $Preset }
-    $profile=Get-Profile $mode $free
+    $cap=if ($mode -eq 'reference') { 0 } else { $TrialCacheMiB }
+    $profile=Get-Profile $mode $free $cap
     $expected=if ($mode -eq 'reference') { $reference } else { $trial }
     foreach ($key in $expected.Keys) {
       if ($profile[$key] -ne $expected[$key]) { throw 'Memory drift changed profile' }
@@ -71,7 +77,7 @@ try {
     $exitCode=Invoke-OwnedEngine $candidate $profile $dir {
       param($port,$childId)
       $timing=if ($NoTimeout) { @{NoTimeout=$true} } else { @{IdleUntil=$IdleUntil} }
-      & "$PSScriptRoot/benchmark.ps1" -Candidate $candidate -Port $port -ExpectedPid $childId -Context $Context -Depth $Depth -Revision $Revision -RunRoot "$dir/measurement" @timing | Out-Host
+      & "$PSScriptRoot/benchmark.ps1" -Candidate $candidate -Port $port -ExpectedPid $childId -Context $Context -Depth $Depth -Revision $Revision -RunRoot "$dir/measurement" -GpuTrace:$GpuTrace @timing | Out-Host
     }
     $report=Get-Content -Raw -LiteralPath "$dir/measurement/result.json" | ConvertFrom-Json -AsHashtable
     $report.launch=[ordered]@{
