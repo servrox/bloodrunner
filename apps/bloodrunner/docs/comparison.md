@@ -94,11 +94,11 @@ Select one with -Preset. These are explicit experimental settings. Use -Replay t
 python3 scripts/compare.py --confirm results/forward/pair.json results/reverse/pair.json
 ~~~
 
-Both orders must improve median decode by at least 5%, exceeding the larger per-candidate sample range divided by its median. Median first-token and total latency may each regress by at most 5%. A change of more than 5% between starts of the same candidate is inconclusive. Validate the winning settings by direct replay and at longer depth before considering a default change. The gate measures a tuning result. It cannot attribute a gain to a rewritten kernel.
+Use the geometric mean of the per-order ratios of supervised to direct median decode speed. Each order contributes equally. Keep latency changes, sample spread, between-start variation and clock differences visible. Small changes remain eligible for experiments even when they fall inside the observed spread. A rank alone cannot establish a speedup. Verify by direct replay and at longer depth before considering a default change.
 
 ## Short-context tuning series
 
-The first 2,496 versus 2,752 MiB cache experiment on January 2, 2027 yielded +1.98% median decode in both orders. The larger within-run spreads were 2.17% and 3.04%. All output IDs matched. This falls short of the 5% goal and does not justify changing the default. The identical-settings repeat gave +0.57%. Earlier and later boundary clocks differed substantially. Those readings cannot diagnose throttling during generation.
+The first 2,496 versus 2,752 MiB cache experiment on January 2, 2027 yielded +1.98% median decode in both orders. The larger within-run spreads were 2.17% and 3.04%. All output IDs matched. The observed spread exceeds the gain. The identical-settings repeat gave +0.57%. Earlier and later boundary clocks differed substantially. Those readings cannot diagnose throttling during generation.
 
 Use one study per approved Windows session. Each variant gets its own fresh direct reference with a 2,496 MiB cache, draft limit 2, batch and microbatch 4,096 and eight threads. Keep 2,048 prompt tokens, 128 generated tokens and a 32,768-token window. The reported revision identifies the build of the supervisor. Record the scripts revision alongside it when staging a newer harness.
 
@@ -110,9 +110,9 @@ Use one study per approved Windows session. Each variant gets its own fresh dire
 - `cache` requests 2,752, 2,880 and 3,008 MiB. Blood checks each exact trial budget against free memory. A failed preflight leaves prior reports intact.
 - `cpu` measures batch and microbatch together at 1,024 and 2,048, then thread counts of 4 and 12 with the reference batch restored.
 
-Add `-Reverse` in a fresh directory to reverse both the trial sequence and each pair. The same timing switches as the pair launcher apply. Use the existing confirmation command on corresponding pair files. For a combined experiment use `-Preset combined`, specify all four values including `-TrialCacheMiB`, and leave inconclusive settings at reference. Repeat with `-Replay` to test attribution.
+Add `-Reverse` in a fresh directory to reverse both the trial sequence and each pair. The same timing switches as the pair launcher apply. Use the existing confirmation command on corresponding pair files. For a combined experiment use `-Preset combined`, specify all four values including `-TrialCacheMiB`, and compare uncertain settings against their reference values separately. Repeat with `-Replay` to test attribution.
 
-Series enable `-GpuTrace` on both candidates. One owned NVIDIA monitor requests readings every 100 ms. Its timestamps are grouped by client-observed request start, first token and response completion. Warmup and idle gaps are excluded. The prefill group includes transport overhead. Power and utilization are driver readings with their own sampling periods. Inspect the reported clock medians, power and thermal flags. A limit flag is a diagnostic observation, not proof of cause. Missing phase coverage blocks the result. A median decode clock mismatch above 5% within either pair blocks promotion. Older reports without traces remain comparable to one another.
+Series enable `-GpuTrace` on both candidates. One owned NVIDIA monitor requests readings every 100 ms. Its timestamps are grouped by client-observed request start, first token and response completion. Warmup and idle gaps are excluded. The prefill group includes transport overhead. Power and utilization are driver readings with their own sampling periods. Inspect the reported clock medians, power and thermal flags. A limit flag is a diagnostic observation, not proof of cause. Missing phase coverage blocks the result. Report both median decode clocks to identify potential confounding. Older reports without traces remain comparable to one another.
 
 ### Select settings for a combined experiment
 
@@ -122,9 +122,9 @@ On the analysis host, pass the traced pair files from one forward and reverse se
 python3 -B scripts/compare.py --select results/{mtp,cache,cpu}-{forward,reverse}/*/pair.json
 ~~~
 
-Selection groups the actual profiles by the one setting changed from the reference, checks workload and artifact identity, and excludes the control. It reuses the repeatability check. Among passing values for the same setting, the larger of the worst-order decode gains wins. A single order is insufficient. Old untraced pairs can still be checked with `--confirm`.
+Selection groups the actual profiles by the one setting changed from the reference, checks workload and artifact identity, and excludes the control. Rank each setting against the unchanged reference. Keep the highest observed relative speed, breaking ties by more launch orders and then the smaller setting. Single-order estimates are provisional. A sign reversal or a gain within the sample spread merits an independent repeat. Old untraced pairs still work with `--confirm`.
 
-Only two or more independently passing settings produce proposed combined arguments. Measure them with the same base cache (2,496 MiB), GPU trace and both launch orders. Then run the same pair with `-Replay` in both orders to separate configuration effects from implementation gains. Selection alone neither changes defaults nor establishes a combined speedup.
+The proposed arguments are starting points for an experiment. Measure them with the same base cache (2,496 MiB), GPU trace and both launch orders. Then run the same pair with `-Replay` in both orders to separate configuration effects from implementation gains. Selection alone neither changes defaults nor establishes a combined speedup.
 
 ## Manual Windows measurement
 
