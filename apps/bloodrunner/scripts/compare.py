@@ -116,7 +116,15 @@ def compare(rows):
     return "\n".join(lines)
 
 
-def confirm(pairs):
+def identity(row):
+    info = row["launch"]
+    return (row["revision"], row["engine_sha256"], row["context"], row["prompt_tokens"],
+            row["input_sha256"], row["output_tokens"], row["samples"][0]["output_sha256"],
+            row["seed"], row["snapshots"][0]["gpu"], row["snapshots"][0]["driver"],
+            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"])
+
+
+def check_pairs(pairs):
     """Check independent launch order, identity and per-pair improvement gates."""
     if len(pairs) != 2:
         raise ValueError("Need one forward and one reverse pair")
@@ -126,6 +134,7 @@ def confirm(pairs):
     seen = set()
     lines = ["## Repeatability check", ""]
     passed = True
+    gains = []
     for pair in pairs:
         compare(pair)
         if len(pair) != 2:
@@ -144,16 +153,14 @@ def confirm(pairs):
                 raise ValueError("Invalid run or shutdown evidence")
             if info["profile"]["cache"] < 256:
                 raise ValueError("Invalid cache")
-            identities.add((row["revision"], row["engine_sha256"], row["context"], row["prompt_tokens"],
-                            row["input_sha256"], row["output_tokens"], row["samples"][0]["output_sha256"],
-                            row["seed"], row["snapshots"][0]["gpu"], row["snapshots"][0]["driver"],
-                            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"]))
+            identities.add(identity(row))
         if a["launch"]["replay"] != b["launch"]["replay"]:
             raise ValueError("Replay mismatch")
         if a["launch"]["replay"] and a["launch"]["profile"] != b["launch"]["profile"]:
             raise ValueError("Replay settings differ")
         direct, supervised = (summarize(r["samples"]) for r in (a, b))
         gain = 100 * (supervised["decode_tps"] - direct["decode_tps"]) / direct["decode_tps"]
+        gains.append(gain)
         spreads = []
         for row in pair:
             rates = [s["decode_tps"] for s in row["samples"]]
@@ -180,13 +187,83 @@ def confirm(pairs):
             passed = False
             lines.append(f"- {left['candidate']} varied by more than 5% between starts")
     lines.append("\n" + ("5% measurement gate passed" if passed else "Inconclusive or below target"))
+    return passed, min(gains), "\n".join(lines)
+
+
+def confirm(pairs):
+    return check_pairs(pairs)[2]
+
+
+REFERENCE = {"draft": 2, "cache": 2496, "batch": 4096, "threads": 8}
+TRIALS = {
+    "draft": ("adaptive-mtp", (1, 3, 4)),
+    "cache": ("adaptive-cache", (2752, 2880, 3008)),
+    "batch": ("adaptive-batch", (1024, 2048)),
+    "threads": ("adaptive-threads", (4, 12)),
+}
+
+
+def select_trials(pairs):
+    """Combine only repeatable, isolated improvements from the same short workload."""
+    groups = {}
+    seen = set()
+    identities = set()
+    for pair in pairs:
+        compare(pair)
+        if len(pair) != 2:
+            raise ValueError("Expected direct and supervised reports only")
+        rows = {r["candidate"]: r for r in pair}
+        direct, trial = rows["patched"], rows["bloodrunner"]
+        a, b = direct["launch"], trial["launch"]
+        if a["pair"] in seen or not a["pair"] or a["pair"] != b["pair"]:
+            raise ValueError("Duplicate or mismatched pair")
+        seen.add(a["pair"])
+        if (a["replay"] or b["replay"] or a["preset"] != "reference"
+                or a["profile"] != REFERENCE or not direct.get("gpu_trace")):
+            raise ValueError("Expected a traced, isolated experiment against reference")
+        if (direct["context"], direct["prompt_tokens"], direct["output_tokens"], direct["seed"]) != (32768, 2048, 128, 77):
+            raise ValueError("Wrong selection workload")
+        identities.update(identity(row) for row in pair)
+        if b["preset"] == "reference" and b["profile"] == REFERENCE:
+            continue  # The identical-settings control cannot win a tuning trial.
+        changed = [key for key in REFERENCE if b["profile"].get(key) != REFERENCE[key]]
+        if len(changed) != 1 or b["profile"].keys() != REFERENCE.keys():
+            raise ValueError("Expected precisely one changed setting")
+        key = changed[0]
+        value = b["profile"][key]
+        preset, allowed = TRIALS[key]
+        if b["preset"] != preset or type(value) is not int or value not in allowed:
+            raise ValueError("Unexpected trial profile")
+        groups.setdefault((key, value), []).append(pair)
+    if len(identities) != 1:
+        raise ValueError("Different workload, output, build or hardware across trials")
+
+    winners = {}
+    lines = ["## Tuning candidates", ""]
+    for (key, value), group in sorted(groups.items()):
+        if len(group) == 1:
+            lines.append(f"- {key} {value} needs the opposite order")
+            continue
+        passed, floor, report = check_pairs(group)
+        lines.extend([f"### {key} {value}", "", report, ""])
+        if passed and (key not in winners or floor > winners[key][0]):
+            winners[key] = (floor, value)
+    if len(winners) < 2:
+        lines.append("Fewer than two settings passed. No combined trial yet.")
+        return "\n".join(lines)
+    config = REFERENCE | {key: value for key, (_, value) in winners.items()}
+    lines.extend(["Proposed experiment only. Measure in both orders, then repeat with -Replay.",
+                  "", "-Preset combined -TrialCacheMiB {cache} -Draft {draft} -Batch {batch} -Threads {threads}".format(**config)])
     return "\n".join(lines)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
-    parser.add_argument("--confirm", action="store_true", help="check two opposite-order pair.json files")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--select", action="store_true", help="screen traced sweep pair.json files for a combined trial")
+    mode.add_argument("--confirm", action="store_true", help="check two opposite-order pair.json files")
     args = parser.parse_args()
     reports = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.reports]
-    print(confirm(reports) if args.confirm else compare(reports))
+    action = select_trials if args.select else confirm if args.confirm else compare
+    print(action(reports))

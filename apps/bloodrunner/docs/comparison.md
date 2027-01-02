@@ -114,6 +114,18 @@ Add `-Reverse` in a fresh directory to reverse both the trial sequence and each 
 
 Series enable `-GpuTrace` on both candidates. One owned NVIDIA monitor requests readings every 100 ms. Its timestamps are grouped by client-observed request start, first token and response completion. Warmup and idle gaps are excluded. The prefill group includes transport overhead. Power and utilization are driver readings with their own sampling periods. Inspect the reported clock medians, power and thermal flags. A limit flag is a diagnostic observation, not proof of cause. Missing phase coverage blocks the result. A median decode clock mismatch above 5% within either pair blocks promotion. Older reports without traces remain comparable to one another.
 
+### Select settings for a combined experiment
+
+On the analysis host, pass the traced pair files from one forward and reverse series per study. For example, from the app directory in zsh:
+
+~~~sh
+python3 -B scripts/compare.py --select results/{mtp,cache,cpu}-{forward,reverse}/*/pair.json
+~~~
+
+Selection groups the actual profiles by the one setting changed from the reference, checks workload and artifact identity, and excludes the control. It reuses the repeatability check. Among passing values for the same setting, the larger of the worst-order decode gains wins. A single order is insufficient. Old untraced pairs can still be checked with `--confirm`.
+
+Only two or more independently passing settings produce proposed combined arguments. Measure them with the same base cache (2,496 MiB), GPU trace and both launch orders. Then run the same pair with `-Replay` in both orders to separate configuration effects from implementation gains. Selection alone neither changes defaults nor establishes a combined speedup.
+
 ## Manual Windows measurement
 
 Use the source checkout with PowerShell 7.4 or newer. First qualify real chat, streaming, tools, shutdown and one local client. Obtain a separate idle window of at most ten minutes. Keep a single absolute deadline across all runs in that window. Stop if another workload appears. Never start multiple engines together.
