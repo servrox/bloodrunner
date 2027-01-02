@@ -139,6 +139,10 @@ python3 scripts/compare.py --confirm results/forward/pair.json results/reverse/p
 
 Use the geometric mean of the per-order ratios of supervised to direct median decode speed. Each order contributes equally. Keep latency changes, sample spread, between-start variation and clock differences visible. Small changes remain eligible for experiments even when they fall inside the observed spread. A rank alone cannot establish a speedup. Verify by direct replay and at longer depth before considering a default change.
 
+### Test the Blood expert scheduler
+
+The [optional graph experiment](../../../packages/expert-schedule/README.md) keeps the CUDA kernels and tuning fixed. Both arms use a separate relinked server. Its direct mode observes cache transfers with the original schedule. The supervised mode lets Blood select one or two expert passes when the graph is built. The experiment records the DLL digest and actual schedule counts. The original executable and launch defaults remain unchanged.
+
 ## Short-context tuning series
 
 The first 2,496 versus 2,752 MiB cache experiment on January 2, 2027 yielded +1.98% median decode in both orders. The larger within-run spreads were 2.17% and 3.04%. All output IDs matched. The observed spread exceeds the gain. The identical-settings repeat gave +0.57%. Earlier and later boundary clocks differed substantially. Those readings cannot diagnose throttling during generation.

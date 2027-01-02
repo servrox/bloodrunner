@@ -137,3 +137,27 @@ function Save-PairReport($Reports,$Root) {
   $lines | Set-Content -LiteralPath "$Root/comparison.md"
   $lines
 }
+
+# Read only the counters returned by the existing cache downloads. An abrupt
+# server stop can leave the last device interval unreported.
+function Get-ExpertEvidence($Path, $Mode, $LibraryHash) {
+  $stats=[ordered]@{
+    mode=$Mode;library_sha256=$LibraryHash
+    layer_tokens=0L;hits=0L;uploads=0L;bytes=0L;single=0L;split=0L
+  }
+  $pattern='BR_EXPERT mode=(observe|adaptive) layers=\d+ tokens=(\d+) hits=(\d+) uploads=(\d+) bytes=(\d+) single=(\d+) split=(\d+)'
+  foreach ($line in Get-Content -LiteralPath $Path) {
+    if (!$line.Contains('BR_EXPERT ')) { continue }
+    if ($line -cnotmatch $pattern -or $Matches[1] -cne $Mode) { throw 'Invalid expert telemetry or policy fallback' }
+    $stats.layer_tokens+=[long]$Matches[2]
+    $stats.hits+=[long]$Matches[3]
+    $stats.uploads+=[long]$Matches[4]
+    $stats.bytes+=[long]$Matches[5]
+    $stats.single+=[long]$Matches[6]
+    $stats.split+=[long]$Matches[7]
+  }
+  if (!$stats.layer_tokens -or !($stats.single+$stats.split) -or ($Mode -eq 'observe' -and $stats.single)) {
+    throw 'Missing or inconsistent expert execution evidence'
+  }
+  $stats
+}

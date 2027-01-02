@@ -24,6 +24,15 @@ jobs:
           tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/compiler"
           export PATH="$RUNNER_TEMP/compiler:$PATH"
           apps/bloodrunner/scripts/build.sh linux
+      - name: Check expert scheduling and the shared library
+        working-directory: packages/expert-schedule
+        run: |
+          export PATH="$RUNNER_TEMP/compiler:$PATH"
+          blood --db "$RUNNER_TEMP/expert-db" check --all-errors
+          blood --db "$RUNNER_TEMP/expert-db" lint
+          blood --db "$RUNNER_TEMP/expert-db" test --show-output
+          blood --db "$RUNNER_TEMP/expert-db" build expert_schedule --release --emit cdylib --emit-header "$RUNNER_TEMP/br_expert.h" -o "$RUNNER_TEMP/br_expert.so"
+          python3 -B test_abi.py "$RUNNER_TEMP/br_expert.so"
 
   windows:
     runs-on: windows-2025

@@ -128,6 +128,31 @@ class Comparison(unittest.TestCase):
                 ]
         return pairs
 
+    def test_expert_implementation_requires_matched_traced_replays(self):
+        pairs = self.trial("draft", 3, "adaptive-mtp")
+        for pair in pairs:
+            for row in pair:
+                direct = row["candidate"] == "patched"
+                row["launch"]["profile"]["draft"] = 3
+                row["launch"].update(replay=True, preset="adaptive-mtp", expert=dict(
+                    mode="observe" if direct else "adaptive", library_sha256="b"*64,
+                    layer_tokens=128, hits=192, uploads=4, bytes=6815744,
+                    single=0 if direct else 32, split=64 if direct else 32))
+        self.assertIn("32 single, 32 split", confirm(pairs))
+        inactive = deepcopy(pairs)
+        inactive[0][1]["launch"]["expert"]["single"] = 0
+        self.assertIn("No single-pass execution", confirm(inactive))
+        for key, value in (("mode", "adaptive"), ("single", 1), ("uploads", -1), ("bytes", 0),
+                           ("library_sha256", "a"*64), ("library_sha256", None)):
+            broken = deepcopy(pairs)
+            broken[0][0]["launch"]["expert"][key] = value
+            with self.assertRaises(ValueError):
+                confirm(broken)
+        for row in pairs[0]:
+            row["launch"]["expert"]["library_sha256"] = "a"*64
+        with self.assertRaisesRegex(ValueError, "Different workload"):
+            confirm(pairs)
+
     def test_select_independent_winners_and_keep_defaults(self):
         draft = self.trial("draft", 3, "adaptive-mtp")
         better = self.trial("draft", 4, "adaptive-mtp", rate=22)

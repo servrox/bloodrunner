@@ -70,3 +70,18 @@ $rows[1].samples[0].output_sha256='changed'
 try { Save-PairReport $rows $root; throw 'Accepted different outputs' }
 catch { if ($_.Exception.Message -ne 'Output token mismatch') { throw } }
 'Paired report PASS'
+
+$log=Join-Path $root 'expert.log'
+$line='I BR_EXPERT mode=adaptive layers=29 tokens=128 hits=87 uploads=4 bytes=6815744 single=24 split=8'
+@('unrelated',$line,$line) | Set-Content -LiteralPath $log
+$expert=Get-ExpertEvidence $log adaptive 'test'
+if ($expert.hits -ne 174 -or $expert.uploads -ne 8 -or $expert.single -ne 48 -or
+    $expert.split -ne 16 -or $expert.layer_tokens -ne 256 -or $expert.bytes -ne 13631488) {
+  throw 'Incorrect expert counters'
+}
+foreach ($invalid in 'unrelated', 'BR_EXPERT fallback', $line.Replace('adaptive','observe')) {
+  $invalid | Set-Content -LiteralPath $log
+  try { Get-ExpertEvidence $log adaptive 'test'; throw 'Invalid evidence accepted' }
+  catch { if ($_.Exception.Message -notmatch 'Invalid expert telemetry|Missing or inconsistent expert') { throw } }
+}
+'Expert telemetry PASS'

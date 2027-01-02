@@ -112,8 +112,43 @@ def compare(rows):
             delta = -delta
         lines.append(f"- {key} {delta:+.2f}%")
     lines.extend(gpu_lines(rows))
+    lines.extend(expert_lines(rows))
     lines.extend(["", "One pair is exploratory. Repeat in reverse order before drawing conclusions."])
     return "\n".join(lines)
+
+
+def expert_lines(rows):
+    if not any("expert" in row.get("launch", {}) for row in rows):
+        return []
+    if len(rows) != 2 or not all(row.get("gpu_trace") and row["launch"].get("replay") for row in rows):
+        raise ValueError("Expert experiment requires a traced replay")
+    if rows[0]["launch"]["profile"] != rows[1]["launch"]["profile"]:
+        raise ValueError("Expert profiles differ")
+    lines = ["", "Expert counters at completed cache downloads (including warmup, excluding unreported tail)"]
+    hashes = set()
+    for row in rows:
+        expert = row["launch"].get("expert", {})
+        direct = row["candidate"] == "patched"
+        if expert.get("mode") != ("observe" if direct else "adaptive"):
+            raise ValueError("Missing or incorrect expert mode")
+        digest = expert.get("library_sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest):
+            raise ValueError("Invalid expert library digest")
+        hashes.add(digest)
+        for key in ("single", "split", "hits", "uploads", "bytes", "layer_tokens"):
+            if type(expert.get(key)) is not int or expert[key] < 0:
+                raise ValueError("Invalid expert counters")
+        if (not expert["layer_tokens"] or not expert["hits"] + expert["uploads"]
+                or not expert["single"] + expert["split"] or (direct and expert["single"])
+                or bool(expert["uploads"]) != bool(expert["bytes"])):
+            raise ValueError("Inconsistent expert counters")
+        lines.append(f"- {expert['mode']}: {expert['single']} single, {expert['split']} split layer calls, "
+                     f"{expert['hits']} hits, {expert['uploads']} uploads ({expert['bytes'] / 2**20:.2f} MiB)")
+        if not direct and not expert["single"]:
+            lines.append("- No single-pass execution observed. Cannot attribute a gain to scheduling.")
+    if len(hashes) != 1:
+        raise ValueError("Different expert libraries")
+    return lines
 
 
 def identity(row):
@@ -121,7 +156,8 @@ def identity(row):
     return (row["revision"], row["engine_sha256"], row["context"], row["prompt_tokens"],
             row["input_sha256"], row["output_tokens"], row["samples"][0]["output_sha256"],
             row["seed"], row["snapshots"][0]["gpu"], row["snapshots"][0]["driver"],
-            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"])
+            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"],
+            info.get("expert", {}).get("library_sha256"))
 
 
 def check_pairs(pairs):
@@ -174,6 +210,7 @@ def check_pairs(pairs):
         if abs(ratio - 1) * 100 <= max(spreads):
             line += " (within sample spread)"
         lines.append(line)
+        lines.extend(expert_lines(pair))
     if len(identities) != 1:
         raise ValueError("Different workload, output, build or hardware")
     if len(pairs) == 1:

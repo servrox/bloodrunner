@@ -1,0 +1,28 @@
+namespace expert_schedule
+
+// The previous device interval counts tokens across all layers in this cache group.
+// Try one pass when the next layer is expected to need at most one expert upload.
+// Division keeps the prediction bounded even for long-lived server counters.
+@export("br_expert_passes")
+pub fn passes(tokens: i64, experts: i64, layer_tokens: i64, uploads: i64) -> i32 {
+    if experts != 8i64 || tokens < 1i64 || tokens > 4i64 { return 2 }
+    if layer_tokens < tokens || uploads < 0i64 { return 2 }
+    if uploads <= layer_tokens / tokens { 1 } else { 2 }
+}
+
+test "cold caches and unsupported graph shapes keep overlapping transfers" {
+    assert passes(4, 8, 0, 0) == 2
+    assert passes(4, 8, 3, 0) == 2
+    assert passes(4, 8, 100, -1) == 2
+    assert passes(0, 8, 100, 0) == 2
+    assert passes(5, 8, 100, 0) == 2
+    assert passes(4, 16, 100, 0) == 2
+}
+
+test "a warm group can wait for fills and compute all experts once" {
+    assert passes(4, 8, 128, 0) == 1
+    assert passes(4, 8, 128, 32) == 1
+    assert passes(4, 8, 127, 32) == 2
+    assert passes(1, 8, 127, 32) == 1
+    assert passes(4, 8, 9223372036854775807, 9223372036854775807) == 2
+}
