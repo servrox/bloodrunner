@@ -2,7 +2,7 @@
 import argparse
 import json
 import math
-from statistics import median
+from statistics import geometric_mean, median
 from pathlib import Path
 
 
@@ -125,16 +125,15 @@ def identity(row):
 
 
 def check_pairs(pairs):
-    """Check independent launch order, identity and per-pair improvement gates."""
-    if len(pairs) != 2:
-        raise ValueError("Need one forward and one reverse pair")
+    """Validate measurements, then rank by equal-weight relative decode speed."""
+    if len(pairs) not in (1, 2):
+        raise ValueError("Expected one pair or two opposite launch orders")
     if len({bool(row.get("gpu_trace")) for pair in pairs for row in pair}) != 1:
         raise ValueError("Trace settings differ across orders")
     identities = set()
     seen = set()
-    lines = ["## Repeatability check", ""]
-    passed = True
-    gains = []
+    lines = []
+    ratios = []
     for pair in pairs:
         compare(pair)
         if len(pair) != 2:
@@ -159,39 +158,46 @@ def check_pairs(pairs):
         if a["launch"]["replay"] and a["launch"]["profile"] != b["launch"]["profile"]:
             raise ValueError("Replay settings differ")
         direct, supervised = (summarize(r["samples"]) for r in (a, b))
-        gain = 100 * (supervised["decode_tps"] - direct["decode_tps"]) / direct["decode_tps"]
-        gains.append(gain)
+        ratio = supervised["decode_tps"] / direct["decode_tps"]
+        ratios.append(ratio)
+        ttft = supervised["ttft_ms"] / direct["ttft_ms"]
+        total = supervised["total_ms"] / direct["total_ms"]
         spreads = []
         for row in pair:
             rates = [s["decode_tps"] for s in row["samples"]]
             spreads.append(100 * (max(rates) - min(rates)) / median(rates))
-        latency_ok = all(supervised[k] <= direct[k] * 1.05 for k in ("ttft_ms", "total_ms"))
+        line = (f"- {order} decode {ratio - 1:+.2%}, maximum sample spread {max(spreads):.2f}%, "
+                f"TTFT {ttft - 1:+.2%}, total time {total - 1:+.2%}")
         if a.get("gpu_trace"):
-            clocks = [gpu_summary(row, "decode")["sm"] for row in (a, b)]
-            if max(clocks) / min(clocks) > 1.05:
-                passed = False
-                lines.append("- Decode clock mismatch over 5%, repeat under matched conditions")
-        passed &= gain >= 5 and gain > max(spreads) and latency_ok
-        lines.append(f"- {order} decode {gain:+.2f}%, maximum sample spread {max(spreads):.2f}%, "
-                     f"latency guard {'passed' if latency_ok else 'failed'}")
+            direct_sm, trial_sm = (gpu_summary(row, "decode")["sm"] for row in (a, b))
+            line += f", SM {direct_sm:g} vs {trial_sm:g} MHz"
+        if abs(ratio - 1) * 100 <= max(spreads):
+            line += " (within sample spread)"
+        lines.append(line)
     if len(identities) != 1:
         raise ValueError("Different workload, output, build or hardware")
-    if pairs[0][0]["candidate"] == pairs[1][0]["candidate"]:
-        raise ValueError("Reverse the launch order")
-    for left, right in zip(pairs[0], reversed(pairs[1])):
-        for field in ("profile", "preset", "replay"):
-            if left["launch"][field] != right["launch"][field]:
-                raise ValueError(f"Different {field} across repetitions")
-        x, y = (summarize(r["samples"])["decode_tps"] for r in (left, right))
-        if max(x, y) / min(x, y) > 1.05:
-            passed = False
-            lines.append(f"- {left['candidate']} varied by more than 5% between starts")
-    lines.append("\n" + ("5% measurement gate passed" if passed else "Inconclusive or below target"))
-    return passed, min(gains), "\n".join(lines)
+    if len(pairs) == 1:
+        lines.append("- Provisional, needs the opposite order.")
+    else:
+        if pairs[0][0]["candidate"] == pairs[1][0]["candidate"]:
+            raise ValueError("Reverse the launch order")
+        for left, right in zip(pairs[0], reversed(pairs[1])):
+            for field in ("profile", "preset", "replay"):
+                if left["launch"][field] != right["launch"][field]:
+                    raise ValueError(f"Different {field} across repetitions")
+            x, y = (summarize(r["samples"])["decode_tps"] for r in (left, right))
+            lines.append(f"- {left['candidate']} decode spread between starts {max(x, y)/min(x, y) - 1:.2%}")
+        if min(ratios) < 1 < max(ratios):
+            lines.append("- Direction changed with launch order.")
+    score = geometric_mean(ratios)
+    return score, "\n".join(lines)
 
 
 def confirm(pairs):
-    return check_pairs(pairs)[2]
+    if len(pairs) != 2:
+        raise ValueError("Need one forward and one reverse pair")
+    score, report = check_pairs(pairs)
+    return f"## Paired decode change {score - 1:+.2%}\n\n{report}"
 
 
 REFERENCE = {"draft": 2, "cache": 2496, "batch": 4096, "threads": 8}
@@ -204,7 +210,7 @@ TRIALS = {
 
 
 def select_trials(pairs):
-    """Combine only repeatable, isolated improvements from the same short workload."""
+    """Rank isolated trials from the same short workload for follow-up testing."""
     groups = {}
     seen = set()
     identities = set()
@@ -238,22 +244,28 @@ def select_trials(pairs):
     if len(identities) != 1:
         raise ValueError("Different workload, output, build or hardware across trials")
 
-    winners = {}
-    lines = ["## Tuning candidates", ""]
-    for (key, value), group in sorted(groups.items()):
-        if len(group) == 1:
-            lines.append(f"- {key} {value} needs the opposite order")
+    config = REFERENCE.copy()
+    lines = ["## Tuning candidates", "", "Higher decode is better. Positive latency changes mean slower responses."]
+    for key in REFERENCE:
+        ranked = []
+        for (setting, value), group in groups.items():
+            if setting == key:
+                score, report = check_pairs(group)
+                ranked.append((score, len(group), value, report))
+        if not ranked:
             continue
-        passed, floor, report = check_pairs(group)
-        lines.extend([f"### {key} {value}", "", report, ""])
-        if passed and (key not in winners or floor > winners[key][0]):
-            winners[key] = (floor, value)
-    if len(winners) < 2:
-        lines.append("Fewer than two settings passed. No combined trial yet.")
-        return "\n".join(lines)
-    config = REFERENCE | {key: value for key, (_, value) in winners.items()}
-    lines.extend(["Proposed experiment only. Measure in both orders, then repeat with -Replay.",
-                  "", "-Preset combined -TrialCacheMiB {cache} -Draft {draft} -Batch {batch} -Threads {threads}".format(**config)])
+        ranked.sort(key=lambda item: (-item[0], -item[1], item[2]))
+        best, _, value, _ = ranked[0]
+        if best > 1:
+            config[key] = value
+        for score, count, value, report in ranked:
+            note = " (provisional)" if count == 1 else ""
+            lines.extend(["", f"### {key} {value} · {score - 1:+.2%}{note}", report])
+    if config == REFERENCE:
+        lines.extend(["", "Reference has the highest observed decode speed."])
+    else:
+        lines.extend(["", "Next experiment only. Measure in both orders, then repeat with -Replay.",
+                      "", "-Preset combined -TrialCacheMiB {cache} -Draft {draft} -Batch {batch} -Threads {threads}".format(**config)])
     return "\n".join(lines)
 
 

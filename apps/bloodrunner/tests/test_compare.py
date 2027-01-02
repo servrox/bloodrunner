@@ -60,17 +60,19 @@ class Comparison(unittest.TestCase):
             row["launch"].update(pair="b", order="bloodrunner,patched")
         return [pair, reverse]
 
-    def test_repeatability(self):
+    def test_report_small_gains_and_tradeoffs(self):
         pairs = self.pairs()
-        self.assertIn("gate passed", confirm(pairs))
-        for key, value in (("ttft_ms", 11), ("total_ms", 530), ("decode_tps", 20.8)):
-            pairs = self.pairs()
-            for sample in pairs[1][0]["samples"]:
-                sample[key] = value
-            self.assertIn("Inconclusive", confirm(pairs))
-        pairs = self.pairs()
-        pairs[1][0]["samples"][0]["decode_tps"] = 25
-        self.assertIn("Inconclusive", confirm(pairs))
+        for pair in pairs:
+            trial = next(row for row in pair if row["candidate"] == "bloodrunner")
+            for sample in trial["samples"]:
+                sample.update(decode_tps=20.1, ttft_ms=11, total_ms=530)
+            trial["samples"][0]["decode_tps"] = 25
+        report = confirm(pairs)
+        self.assertIn("Paired decode change +0.50%", report)
+        self.assertIn("TTFT +10.00%, total time +6.00%", report)
+        self.assertIn("within sample spread", report)
+        with self.assertRaises(ValueError):
+            confirm(pairs[:1])
 
     def test_reject_reused_or_mismatched_runs(self):
         pairs = self.pairs()
@@ -95,12 +97,12 @@ class Comparison(unittest.TestCase):
                     dict(sample=i, phase=phase, sm_mhz="1600", watts="98.25", power_cap="Active")
                     for i in (1, 2, 3) for phase in ("prefill", "decode")
                 ]
-        self.assertIn("gate passed", confirm(pairs))
+        self.assertIn("Paired decode change +5.00%", confirm(pairs))
         self.assertIn("power_cap", compare(pairs[0]))
         for point in pairs[0][1]["gpu_trace"]:
             point["sm_mhz"] = "1900"
-        self.assertIn("clock mismatch", confirm(pairs))
-        self.assertIn("Inconclusive", confirm(pairs))
+        self.assertIn("SM 1600 vs 1900 MHz", confirm(pairs))
+        self.assertIn("Paired decode change +5.00%", confirm(pairs))
         pairs[0][1]["gpu_trace"].pop()
         with self.assertRaises(ValueError):
             confirm(pairs)
@@ -133,11 +135,26 @@ class Comparison(unittest.TestCase):
         cache = self.trial("cache", 2752, "adaptive-cache", rate=20.4)
         control = self.trial("draft", 2, "reference", rate=23)
         self.assertIn("needs the opposite order", select_trials(draft[:1]))
-        self.assertNotIn("-Preset combined", select_trials(draft + better + control))
+        self.assertIn("-Draft 4 ", select_trials(draft + better + control))
         result = select_trials(draft + better + threads + cache + control)
-        self.assertIn("-Preset combined -TrialCacheMiB 2496 -Draft 4 -Batch 4096 -Threads 12", result)
+        self.assertIn("-Preset combined -TrialCacheMiB 2752 -Draft 4 -Batch 4096 -Threads 12", result)
         better[1][0]["samples"][0]["decode_tps"] = 30
-        self.assertIn("-Draft 3 ", select_trials(draft + better + threads))
+        self.assertIn("-Draft 4 ", select_trials(draft + better + threads))
+
+    def test_provisional_and_mixed_results(self):
+        a = self.trial("cache", 3008, "adaptive-cache", rate=20.1)
+        self.assertIn("3008 · +0.50% (provisional)", select_trials(a[:1]))
+        self.assertIn("-TrialCacheMiB 3008", select_trials(a[:1]))
+        a[0][0]["launch"]["released"] = False
+        with self.assertRaises(ValueError):
+            select_trials(a[:1])
+        a = self.trial("threads", 12, "adaptive-threads", rate=22)
+        for sample in a[1][0]["samples"]:
+            sample["decode_tps"] = 18
+        result = select_trials(a)
+        self.assertIn("Direction changed", result)
+        self.assertIn("-0.50%", result)
+        self.assertNotIn("-Preset combined", result)
 
     def test_selection_rejects_mixed_evidence(self):
         trial = self.trial("draft", 3, "adaptive-mtp")
