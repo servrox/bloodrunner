@@ -87,6 +87,27 @@ class Comparison(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     confirm(pairs)
 
+    def test_trace(self):
+        pairs = self.pairs()
+        for pair in pairs:
+            for row in pair:
+                row["gpu_trace"] = [
+                    dict(sample=i, phase=phase, sm_mhz="1600", watts="98.25", power_cap="Active")
+                    for i in (1, 2, 3) for phase in ("prefill", "decode")
+                ]
+        self.assertIn("gate passed", confirm(pairs))
+        self.assertIn("power_cap", compare(pairs[0]))
+        for point in pairs[0][1]["gpu_trace"]:
+            point["sm_mhz"] = "1900"
+        self.assertIn("clock mismatch", confirm(pairs))
+        self.assertIn("Inconclusive", confirm(pairs))
+        pairs[0][1]["gpu_trace"].pop()
+        with self.assertRaises(ValueError):
+            confirm(pairs)
+        del pairs[0][1]["gpu_trace"]
+        with self.assertRaises(ValueError):
+            confirm(pairs)
+
     def test_table(self):
         self.assertIn("| patched | 10.00 | 500.00 | 100.00 | 20.00 | — |", compare(self.rows))
 

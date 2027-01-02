@@ -20,6 +20,11 @@ foreach ($mode in $checks.Keys) {
   $t=Get-Profile $mode 9027
   if ("$($t.cache) $($t.draft) $($t.batch) $($t.threads)" -ne $checks[$mode]) { throw "Bad profile $mode" }
 }
+$exact=Get-Profile combined 9691 2880
+if ($exact.cache -ne 2880 -or $exact.draft -ne 3 -or $exact.batch -ne 2048 -or $exact.threads -ne 4) {
+  throw 'Combined settings changed the exact cache budget'
+}
+if ((Get-Profile reference 9691).cache -ne 2240) { throw 'Trial cache leaked into reference' }
 $root=(New-Item -ItemType Directory -Path $RunRoot).FullName
 $files=@{exe=$Fixture;weights="$root\model fixture.gguf";cuda=$env:SystemRoot;curl="$env:SystemRoot\System32\curl.exe"}
 [IO.File]::WriteAllText($files.weights,'fixture')

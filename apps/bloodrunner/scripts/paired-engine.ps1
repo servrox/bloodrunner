@@ -1,7 +1,14 @@
-function Get-Profile($Name, $FreeMiB) {
+function Get-Profile($Name, $FreeMiB, [int]$TrialCache=0) {
   $line = & $Bloodrunner profile $Name $Context $FreeMiB $CacheMiB $Draft $Batch $Threads
   if ($LASTEXITCODE -or $line -notmatch '^(\d+) (\d+) (\d+) (\d+)$') { throw 'Invalid Blood profile' }
-  @{cache=[int]$Matches[1];draft=[int]$Matches[2];batch=[int]$Matches[3];threads=[int]$Matches[4]}
+  $profile=@{cache=[int]$Matches[1];draft=[int]$Matches[2];batch=[int]$Matches[3];threads=[int]$Matches[4]}
+  if ($TrialCache) {
+    # Ask the same Blood policy to validate an exact budget, without adding the 256 MiB step.
+    $checked=& $Bloodrunner profile reference $Context $FreeMiB $TrialCache 2 4096 8
+    if ($LASTEXITCODE -or $checked -ne "$TrialCache 2 4096 8") { throw 'Unsafe trial cache budget' }
+    $profile.cache=$TrialCache
+  }
+  $profile
 }
 
 function Get-FreePort {

@@ -50,11 +50,13 @@ function Invoke-Sample($Client, $Request, $Cancellation, $InputCount, $OutputCou
   $message.Content = $body
   $response = $reader = $null
   try {
+    $started = [DateTimeOffset]::UtcNow
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $response = $Client.SendAsync($message, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $Cancellation).GetAwaiter().GetResult()
     [void]$response.EnsureSuccessStatusCode()
     $reader = [IO.StreamReader]::new($response.Content.ReadAsStream($Cancellation))
-    Read-Completion $reader $clock $Cancellation $InputCount $OutputCount
+    $result = Read-Completion $reader $clock $Cancellation $InputCount $OutputCount
+    $result | Add-Member -NotePropertyName started_utc -NotePropertyValue $started.ToString('o') -PassThru
   } finally {
     if ($reader) { $reader.Dispose() }
     if ($response) { $response.Dispose() }

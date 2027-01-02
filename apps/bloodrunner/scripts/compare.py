@@ -27,6 +27,44 @@ def summarize(samples):
     return result | {"mtp_percent": 100 * sum(a for _, a in counts) / total if total else None}
 
 
+def gpu_summary(row, phase):
+    points = [p for p in row["gpu_trace"] if p["phase"] == phase]
+    if {p["sample"] for p in points} != {1, 2, 3}:
+        raise ValueError(f"Incomplete {phase} trace")
+
+    def readings(key):
+        values = [float(p[key]) for p in points if p.get(key) not in (None, "N/A", "[N/A]")]
+        if len(values) != len(points) or not all(map(math.isfinite, values)):
+            return None
+        return values
+
+    clocks = readings("sm_mhz")
+    if not clocks or min(clocks) <= 0:
+        raise ValueError("Invalid clock data")
+    watts = readings("watts")
+    return {
+        "sm": median(clocks), "watts": median(watts) if watts else None,
+        "events": sorted(k for k in ("power_cap", "sw_thermal", "hw_slowdown", "power_brake")
+                         if any(p.get(k) == "Active" for p in points)),
+    }
+
+
+def gpu_lines(rows):
+    if not any("gpu_trace" in r for r in rows):
+        return []
+    if not all("gpu_trace" in r for r in rows):
+        raise ValueError("Cannot mix traced and untraced runs")
+    lines = ["", "| Candidate | Phase | Median SM MHz | Median W | Limit flags observed |",
+             "|---|---|---:|---:|---|"]
+    for row in rows:
+        for phase in ("prefill", "decode"):
+            metrics = gpu_summary(row, phase)
+            watts = "—" if metrics["watts"] is None else f"{metrics['watts']:.1f}"
+            flags = ", ".join(metrics["events"]) or "—"
+            lines.append(f"| {row['candidate']} | {phase} | {metrics['sm']:.0f} | {watts} | {flags} |")
+    return lines
+
+
 def compare(rows):
     by_name = {r["candidate"].lower(): r for r in rows}
     order = (("stock",) if "stock" in by_name else ()) + ("patched", "bloodrunner")
@@ -73,6 +111,7 @@ def compare(rows):
         if key.endswith("_ms"):
             delta = -delta
         lines.append(f"- {key} {delta:+.2f}%")
+    lines.extend(gpu_lines(rows))
     lines.extend(["", "One pair is exploratory. Repeat in reverse order before drawing conclusions."])
     return "\n".join(lines)
 
@@ -81,6 +120,8 @@ def confirm(pairs):
     """Check independent launch order, identity and per-pair improvement gates."""
     if len(pairs) != 2:
         raise ValueError("Need one forward and one reverse pair")
+    if len({bool(row.get("gpu_trace")) for pair in pairs for row in pair}) != 1:
+        raise ValueError("Trace settings differ across orders")
     identities = set()
     seen = set()
     lines = ["## Repeatability check", ""]
@@ -118,6 +159,11 @@ def confirm(pairs):
             rates = [s["decode_tps"] for s in row["samples"]]
             spreads.append(100 * (max(rates) - min(rates)) / median(rates))
         latency_ok = all(supervised[k] <= direct[k] * 1.05 for k in ("ttft_ms", "total_ms"))
+        if a.get("gpu_trace"):
+            clocks = [gpu_summary(row, "decode")["sm"] for row in (a, b)]
+            if max(clocks) / min(clocks) > 1.05:
+                passed = False
+                lines.append("- Decode clock mismatch over 5%, repeat under matched conditions")
         passed &= gain >= 5 and gain > max(spreads) and latency_ok
         lines.append(f"- {order} decode {gain:+.2f}%, maximum sample spread {max(spreads):.2f}%, "
                      f"latency guard {'passed' if latency_ok else 'failed'}")
