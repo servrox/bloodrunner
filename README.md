@@ -36,6 +36,8 @@ The Windows launcher targets **Qwen4-35B-A3B Uncensored Heretic v3 (UD-IQ4_XS)**
 
 Follow the [Windows quickstart](docs/quickstart.md#run-a-model) with the patched server and both local GGUF shards. Start with `-Context 32768 -Smoke`. For the longer agent workload, use `-Context 262144` with a fresh run directory. Both runs require at least 8,500 MiB of free VRAM. Both context sizes passed the Windows smoke test with short prompts.
 
+With a current build, add `-Draft3` to the 32K command to try the [measured short-context profile](apps/bloodrunner/docs/comparison.md#short-context-results). The alpha.1 preview predates this option.
+
 See [sudoingX’s RTX 3060 results and the Windows preset differences](apps/bloodrunner/docs/comparison.md#upstream-rtx-3060-results) for how context occupancy affects generation speed.
 
 ```text
@@ -56,7 +58,7 @@ Model weights and CUDA runtime libraries are not bundled. The preview does not c
 |:--|:--|
 | Native Windows x64 executable | Verified |
 | RTX 4070 CUDA arithmetic | 32/32 exact CPU matches |
-| Blood unit tests | 6/6 passed |
+| Blood unit tests | 8/8 passed |
 | Native synthetic start, stop, restart, failure and cancellation | 4/4 scenarios passed |
 | Linux x64 build | Verified |
 | [Windows 32K and 256K real-model smoke](apps/bloodrunner/README.md#windows-32k-and-256k-smoke) | Chat, SSE, tool call and shutdown passed |

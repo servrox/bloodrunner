@@ -37,6 +37,8 @@ Use a new run directory on every attempt. This does not load a real model.
 
 The preflight stops before launch if the hardware, required files, model hashes or available memory are wrong. It refuses to interrupt an existing engine. The printed `READY` line carries a loopback URL and a stop-file path. `-Smoke` requests one real chat/stream/tool test and shuts down the owned process. The [32K and 256K Windows smoke tests](../apps/bloodrunner/README.md#windows-32k-and-256k-smoke) passed using the alpha.1 executable and the updated scripts from commit `d0500ae`. The original alpha.1 ZIP contains earlier checks. These tests used short prompts. Full-window retrieval remains unverified.
 
+To try the short-context profile with an executable built from this checkout, add `-Draft3` to the 32K command above and use a new run directory. This selects a draft limit of 3, batch and microbatch of 4,096, eight threads and an expert cache capped at 2,496 MiB. The launcher can shrink the cache when VRAM is tight. Omit the switch for the original draft limit of 2. The alpha.1 release predates this option.
+
 For interactive use after a successful smoke test, omit `-Smoke` for a bounded interactive server and point your local OpenAI-compatible client at the actual printed URL; never assume a fixed port. Create the reported stop file to end the run.
 
 ## Build and contribute

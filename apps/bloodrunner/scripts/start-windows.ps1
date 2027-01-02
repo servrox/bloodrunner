@@ -6,9 +6,11 @@ param(
   [ValidateRange(1,300)][int]$ReadySeconds = 120,
   [ValidateRange(1,3600)][int]$HoldSeconds = 600,
   [switch]$NoTimeout,
+  [switch]$Draft3,
   [switch]$Smoke
 )
 $ErrorActionPreference = 'Stop'
+if ($Draft3 -and $Context -ne 32768) { throw 'Draft 3 requires -Context 32768.' }
 # One Bloodrunner-managed inference run per Windows session. Never stop another owner's engine.
 $mutex = [Threading.Mutex]::new($false,'Local\BloodrunnerInferenceOwner')
 $owned = $false
@@ -28,11 +30,21 @@ try {
   $Bloodrunner=(Resolve-Path -LiteralPath $Bloodrunner).Path
   $RunRoot=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($RunRoot)
   if(Test-Path -LiteralPath $RunRoot){throw 'Use a fresh run directory; existing results will not be overwritten.'}
+  if ($Draft3) {
+    $profile=& $Bloodrunner profile adaptive-mtp $Context $free 0 3 4096 8
+    if ($LASTEXITCODE -ne 0 -or $profile -notmatch '^\d+ 3 4096 8$') {
+      throw 'Draft 3 requires a Bloodrunner build with benchmark profiles. Omit -Draft3 for the reference preset.'
+    }
+  }
   $files=Get-EngineFiles $EngineRoot $Bloodrunner
   $exe=$files.exe; $weights=$files.weights; $curl=$files.curl; $cuda=$files.cuda
   Write-Output 'Both shards verified'
   $free=Ensure-FreeGpu
   $cache=Cache-For $free
+  if ($Draft3) {
+    $cache=[Math]::Min(2496,$cache)
+    Write-Output 'Experimental 32K preset, draft 3, batch 4096, 8 threads'
+  }
   New-Item -ItemType Directory -Path $RunRoot | Out-Null
   $stop=Join-Path $RunRoot 'stop'
   Get-ChildItem Env: | Where-Object Name -Match $tuningPattern | ForEach-Object {$saved[$_.Name]=$_.Value}
@@ -47,6 +59,7 @@ try {
     $stdout=Join-Path $RunRoot "attempt-$attempt.out"
     $stderr=Join-Path $RunRoot "attempt-$attempt.err"
     $argv=@('serve',$exe,$weights,(Split-Path -Parent $exe),$curl,$stop,$Context,$cache,$ReadySeconds,$HoldSeconds)
+    if ($Draft3) { $argv[0]='serve-bench'; $argv+=@(3,4096,8) }
     if ($NoTimeout) { $argv[8]=0; $argv[9]=0 }
     if($argv | Where-Object {$_ -match '"'}) {throw 'Unexpected quote in argument'}
     Write-Output "Attempt ${attempt}: $free MiB free, adaptive cache $cache MiB, context $Context"

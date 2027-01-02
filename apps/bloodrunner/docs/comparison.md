@@ -14,9 +14,33 @@ Each cell shows median decode tokens/s for the direct server followed by the sup
 | 4 | 169.18 → 205.78 | +21.64% | 165.15 → 198.52 | +20.20% |
 | 3 (both engines) | 228.71 → 226.55 | −0.94% | 229.39 → 229.53 | +0.06% |
 
-With draft 3 against draft 2, median total request time fell by 11.96% and 10.02%. Time to first token changed by −0.46% and +1.44%. Both orders passed the 5% decode gate. Draft 3 had 100% acceptance on this particular repeated workload. Other prompts can change the best setting.
+With draft 3 against draft 2, median total request time fell by 11.96% and 10.02%. Time to first token changed by −0.46% and +1.44%. Across both orders, decode improved by 33.52% and median total time fell by 11.00%. Draft 3 had 100% acceptance on this particular repeated workload. Other prompts can change the best setting.
 
 All 60 measured completions had identical output token IDs. Each launch used the same Windows build, driver, model, 2,496 MiB cache, batch sizes and thread counts as the [December baseline](#first-rtx-4070-pair). The scripts at `5cfd83bf10c7f2c2e72d7517c561c2f566e97d5f` recorded the 2,048-token prompt and 128-token response in the 32,768-token window by digest. Median decode clocks were 2,820–2,835 MHz. No sampled decode power or thermal limit flag was active. This cannot explain the earlier low boundary readings.
+
+## Short-context results
+
+Use `-Context 32768 -Draft3` to try the measured draft limit with eight threads, batch and microbatch 4,096, and up to 2,496 MiB of expert cache. The reference profile remains the default. The largest observed gain came from draft length. The direct server reproduced that gain.
+
+Across 36 unique pairs (216 measured completions), every output token digest matched. Each percentage below uses the geometric mean of the two launch-order ratios of medians. Positive total-time changes mean slower requests. Each row has its own control. The direct control used 2,496 MiB and eight threads unless indicated.
+
+| Trial | Common draft limit | Decode change | Total time change |
+|---|---:|---:|---:|
+| Batch and microbatch 1,024 | 2 | −5.90% | +20.74% |
+| Batch and microbatch 2,048 | 2 | −3.17% | +2.30% |
+| 4 threads | 2 | +0.08% | +1.50% |
+| 12 threads | 2 | +0.63% | +1.91% |
+| 2,752 MiB | 2 | +3.02% | −0.91% |
+| 2,880 MiB | 2 | +0.62% | +0.96% |
+| 3,008 MiB | 2 | +0.64% | −0.10% |
+| 2,752 MiB | 3 | −0.47% | +3.63% |
+| 2,752 MiB, 12 threads | 3 | −1.86% | +1.53% |
+| 3,008 MiB | 3 | +0.33% | +0.39% |
+| 3,008 MiB, 12 threads | 3 | +0.22% | −0.03% |
+
+The best isolated cache and thread settings lost their advantage with draft 3. Increasing the cache to 3,008 MiB with eight threads gave a small decode gain inside the sample spread and took slightly longer end to end. At identical settings, supervised decode differed from direct execution by −0.44% at 2,496 MiB, −0.15% at 3,008 MiB and −6.01% at 2,752 MiB with twelve threads. That last replay had sample spreads of 10.95–13.38%.
+
+Decode clock medians ranged from 1,335 to 2,835 MHz across runs. All 3,989 phase readings reported a 215 W limit. No sampled power or thermal slowdown flag was active, but the power-cap counter advanced during some prompt intervals. Compare within each pair. The traces do not establish the reason for the lower clocks. Validate different prompts and longer contexts separately.
 
 ## First RTX 4070 pair
 
@@ -60,9 +84,10 @@ The [upstream presets](https://github.com/sudoingX/qwen4-35b-mtp/tree/649abf0c5b
 |---|---:|---|---:|---:|
 | Upstream 32K | 32,768 | f16 | 4 | 7,424 MiB |
 | Upstream 256K | 262,144 | q4_0 | 2 | 5,200 MiB |
-| Bloodrunner Windows | 32,768 or 262,144 | q4_0 | 2 | 5,200 MiB |
+| Bloodrunner Windows default | 32,768 or 262,144 | q4_0 | 2 | 5,200 MiB |
+| Bloodrunner Windows `-Draft3` | 32,768 | q4_0 | 3 | 2,496 MiB |
 
-The [Windows launcher](../scripts/start-windows.ps1) sizes the expert cache from free VRAM. The [supervisor](../server.blood) keeps the 256K KV and draft settings even for the short smoke test. Record the actual cache allocation and prompt token count alongside the requested window. Upstream’s 512K and 1M options are outside the Windows launcher’s supported inputs.
+The [Windows launcher](../scripts/start-windows.ps1) sizes the expert cache from free VRAM. By default the [supervisor](../server.blood) keeps the 256K KV and draft settings even for the short smoke test. Record the actual cache allocation and prompt token count alongside the requested window. Upstream’s 512K and 1M options are outside the Windows launcher’s supported inputs.
 
 ### Connecting a local client
 
