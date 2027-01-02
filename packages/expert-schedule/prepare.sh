@@ -12,6 +12,8 @@ out=$(CDPATH= cd -- "$out" && pwd)
 mkdir "$out/src"
 git -C "$src" show "$pin:src/llama-moe-cache.cpp" > "$out/src/llama-moe-cache.cpp"
 git -C "$out" apply --no-index "$root/graph.patch"
+git -C "$out" apply --no-index "$root/profile.patch"
+git -C "$src" show "$pin:scripts/moe-cache-tune.py" > "$out/moe-cache-tune.py"
 cd "$root"
 export BLOOD_TOOLCHAIN=local BLOOD_OFFLINE=1
 blood --db "${BLOODRUNNER_DB:?set a private query database}-expert" build expert_schedule \

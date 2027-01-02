@@ -1,0 +1,176 @@
+--- a/src/llama-moe-cache.cpp
++++ b/src/llama-moe-cache.cpp
+@@ -1010,5 +1010,5 @@
+ struct llama_moe_cache::impl {
+     // Opt in only on the experimental server. Both arms collect the same device counters.
+-    enum class schedule { off, observe, adaptive, placement };
++    enum class schedule { off, observe, adaptive, placement, profile };
+     const schedule policy = [] {
+         const char * mode = getenv("LLAMA_KOPT_BR_EXPERT");
+@@ -1016,4 +1016,5 @@
+         if (mode && strcmp(mode, "adaptive") == 0) return schedule::adaptive;
+         if (mode && strcmp(mode, "placement") == 0) return schedule::placement;
++        if (mode && strcmp(mode, "profile") == 0) return schedule::profile;
+         return schedule::off;
+     }();
+@@ -1078,4 +1079,5 @@
+             bool    dev_newer  = false; // the graphs since the last download may have changed the cache on the device
+             int64_t counts[2]  = {};    // hits and misses of the device at the last download
++            std::vector<int32_t> hot;
+             int64_t layer_tokens = 0;
+             int64_t uploads = 0;
+@@ -1726,4 +1728,8 @@
+         fwrite(rec, sizeof(int32_t), 3, trace);
+         fwrite(ids.data(), sizeof(int32_t), ids.size(), trace);
++        // Diagnostics only. The client snapshots offsets at completed request boundaries.
++        if (fflush(trace) != 0 || ferror(trace)) {
++            throw std::runtime_error("cannot flush MoE cache trace");
++        }
+     }
+
+@@ -2274,5 +2280,6 @@
+             g.dev.uploads = counts[1] - g.dev.counts[1];
+             LLAMA_LOG_INFO("BR_EXPERT mode=%s layers=%zu tokens=%lld hits=%lld uploads=%lld bytes=%zu single=%lld split=%lld\n",
+-                policy == schedule::placement ? "placement" : policy == schedule::adaptive ? "adaptive" : "observe",
++                policy == schedule::profile ? "profile" : policy == schedule::placement ? "placement" :
++                policy == schedule::adaptive ? "adaptive" : "observe",
+                 g.layers.size(),
+                 (long long) g.dev.layer_tokens, (long long) (counts[0] - g.dev.counts[0]),
+@@ -2281,4 +2288,14 @@
+         }
+
++        // Raise weak resident entries one time per download. Keep their true
++        // last-use clocks. The normal device eviction policy can still evict them.
++        for (int32_t slot = 0; !g.dev.hot.empty() && slot < g.n_slots; ++slot) {
++            const int32_t key = lru.key_of[slot];
++            if (key >= 0 && g.dev.hot[key] == 2 && lru.crf[key] < 4.0f) {
++                lru.crf[key] = 4.0f;
++                lru.move(slot, lru.class_of(key));
++                g.dev.host_newer = true;
++            }
++        }
+         g.dev.counts[0] = counts[0];
+         g.dev.counts[1] = counts[1];
+@@ -2753,5 +2770,5 @@
+         }
+
+-        if (policy == schedule::placement || policy == schedule::observe) {
++        if (policy == schedule::placement || policy == schedule::observe || policy == schedule::profile || trace) {
+             LLAMA_LOG_INFO("BR_LAYOUT layers=%d experts=%d resident=%d borrowed=%d original=%d moved=%d target=%d\n",
+                 n_layers, n_expert, gs.n_slots, n_slots, original, n_move, target);
+@@ -2934,4 +2951,41 @@
+     }
+
++    // The launcher verifies both shard digests, the vocabulary and the preset.
++    // Only the checked, dense, single-GPU layout supports this ranking.
++    bool load_hot(group & g) {
++        const char * path = getenv("LLAMA_KOPT_BR_PROFILE");
++        if (!path || groups.size() != 2 || devices[g.id].borrow.ig != 1 || &g != &groups[0] ||
++                !g.dev.ok || !g.host || reader || n_zero || n_expert_used != 8 || g.ref[0]->ne[2] != 256) {
++            return false;
++        }
++        std::ifstream in(path);
++        std::string magic;
++        int layers, slots, borrowed, mode;
++        if (!(in >> magic >> layers >> slots >> borrowed >> mode) || magic != "BRH1" ||
++                layers != (int) g.layers.size() || layers + groups[1].layers.size() != 40 ||
++                slots != g.n_slots || borrowed != groups[1].n_slots) {
++            return false;
++        }
++        for (int il = 0; il < layers; ++il) {
++            if (g.layers[il] != il) return false;
++        }
++        std::vector<int32_t> scores(layers*256);
++        for (auto & score : scores) {
++            if (!(in >> score) || score < 0) return false;
++        }
++        if (in >> magic || !in.eof()) return false;
++        std::vector<int32_t> chosen(scores.size());
++        const int n = br_hot_plan(scores.data(), scores.size(), 256, slots, mode, chosen.data(), chosen.size());
++        if (blood_last_trap_code() || n <= 0 ||
++                std::count(chosen.begin(), chosen.end(), 2) != n ||
++                std::count(chosen.begin(), chosen.end(), 1) != slots - n ||
++                std::count(chosen.begin(), chosen.end(), 0) != (int) chosen.size() - slots) {
++            return false;
++        }
++        g.dev.hot = std::move(chosen);
++        LLAMA_LOG_INFO("BR_HOT policy=%d preferred=%d layers=%d slots=%d\n", mode, n, layers, slots);
++        return true;
++    }
++
+     // host-side only, with the upload paths of copy(), recording the LRU directly
+     size_t warmup_group(int32_t ig) {
+@@ -2942,10 +2996,10 @@
+         size_t group_bytes = 0;
+         int32_t slot = 0;
+-        for (int32_t il : g.layers) {
+-            if (slot >= g.n_slots) {
+-                break;
+-            }
++        if (policy == schedule::profile && !load_hot(g)) {
++            LLAMA_LOG_WARN("BR_EXPERT fallback to original warmup\n");
++        }
++        // Coalesce consecutive selected experts into a single upload per tensor.
++        auto upload_range = [&](int32_t il, int32_t first, int32_t count) {
+             layer & l = layers[il];
+-            const int32_t count = std::min<int32_t>(n_expert, g.n_slots - slot);
+             for (size_t ip = 0; ip < l.experts.size(); ++ip) {
+                 const ggml_tensor * w    = l.experts[ip];
+@@ -2954,11 +3008,11 @@
+                 const bool use_reader = reader && !pins.has(w);
+                 if (!g.host) {
+-                    read_upload(w, 0, bank, (size_t) slot*expert_size, (size_t) count*expert_size);
++                    read_upload(w, (size_t) first*expert_size, bank, (size_t) slot*expert_size, (size_t) count*expert_size);
+                 } else if (use_reader) {
+-                    uploads.push_back({ bank, (size_t) slot*expert_size, (const uint8_t *) w->data, (size_t) count*expert_size });
++                    uploads.push_back({ bank, (size_t) slot*expert_size, (const uint8_t *) w->data + (size_t) first*expert_size, (size_t) count*expert_size });
+                     reader->upload(backend, uploads);
+                     uploads.clear();
+                 } else {
+-                    ggml_backend_tensor_set_async(backend, bank, w->data, (size_t) slot*expert_size, (size_t) count*expert_size);
++                    ggml_backend_tensor_set_async(backend, bank, (const uint8_t *) w->data + (size_t) first*expert_size, (size_t) slot*expert_size, (size_t) count*expert_size);
+                 }
+                 group_bytes += (size_t) count*expert_size;
+@@ -2967,20 +3021,38 @@
+                         const int64_t rows = g.scale_rows[ip][k];
+                         const size_t scale_size = rows*sizeof(float);
+-                        ggml_backend_tensor_set_async(backend, scale_bank, l.scales[ip][k].data(), (size_t) slot*scale_size, (size_t) count*scale_size);
++                        ggml_backend_tensor_set_async(backend, scale_bank, l.scales[ip][k].data() + first*rows, (size_t) slot*scale_size, (size_t) count*scale_size);
+                         group_bytes += (size_t) count*scale_size;
+                     }
+                 }
+             }
+-            // one use per expert: crf = 1, class 0, without advancing the clocks
++            // Seed without advancing layer clocks.
+             for (int32_t e = 0; e < count; ++e) {
+                 const int32_t s = slot + e;
+-                const int32_t key = g.lru.make_key(il, e);
++                const int32_t key = g.lru.make_key(il, first + e);
+                 g.lru.use(il, key);
++                if (!g.dev.hot.empty() && g.dev.hot[key] == 2) g.lru.crf[key] = 4.0f;
+                 g.lru.key_of[s] = key;
+-                g.lru.slot_map[il][e] = s;
++                g.lru.slot_map[il][first + e] = s;
+                 g.lru.move(s, g.lru.class_of(key));
+                 g.lru.n_filled++;
+             }
+             slot += count;
++        };
++        for (int32_t il : g.layers) {
++            if (slot >= g.n_slots) break;
++            if (g.dev.hot.empty()) {
++                upload_range(il, 0, std::min<int32_t>(n_expert, g.n_slots - slot));
++                continue;
++            }
++            const auto * chosen = g.dev.hot.data() + il*n_expert;
++            for (int e = 0; e < n_expert;) {
++                if (!chosen[e]) {
++                    ++e;
++                    continue;
++                }
++                const int first = e;
++                while (e < n_expert && chosen[e]) ++e;
++                upload_range(il, first, e - first);
++            }
+         }
+         ggml_backend_synchronize(backend);

@@ -36,3 +36,15 @@ for experts in (8, 64, 256):
                 if trap or result != expected:
                     raise AssertionError((experts, original, slots, target, result, expected, trap))
 print("Expert placement C ABI passed")
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/bloodrunner/scripts"))
+from expert_replay import rank, MODES
+
+scores = [7, 10, 10, 9] + [0] * 252 + [1, 2, 4, 3] + [0] * 252
+for mode, fraction in MODES.items():
+    plan = rank(lib, scores, 4, mode)
+    preferred = [i for i, mark in enumerate(plan) if mark == 2]
+    expected = [1, 2, 258, 259] if not fraction else sorted([1, 2, 3, 0][:fraction * 4 // 100])
+    if preferred != expected:
+        raise AssertionError((mode, preferred, expected))
+print("Blood frequency ranking ABI passed")

@@ -20,6 +20,8 @@ function Get-FreePort {
 }
 
 function Invoke-OwnedEngine($Candidate, $Profile, $Directory, [scriptblock]$Measure) {
+  # Readiness probes can fail while the listener is still starting. Check exit codes explicitly.
+  $PSNativeCommandUseErrorActionPreference=$false
   $direct = $Candidate -eq 'patched'
   $stop = Join-Path $Directory 'stop'
   $ready=0
@@ -145,7 +147,7 @@ function Get-ExpertEvidence($Path, $Mode, $LibraryHash, [int]$Target=0) {
     mode=$Mode;library_sha256=$LibraryHash
     layer_tokens=0L;hits=0L;uploads=0L;bytes=0L;single=0L;split=0L
   }
-  $pattern='BR_EXPERT mode=(observe|adaptive|placement) layers=\d+ tokens=(\d+) hits=(\d+) uploads=(\d+) bytes=(\d+) single=(\d+) split=(\d+)'
+  $pattern='BR_EXPERT mode=(observe|adaptive|placement|profile) layers=\d+ tokens=(\d+) hits=(\d+) uploads=(\d+) bytes=(\d+) single=(\d+) split=(\d+)'
   foreach ($line in Get-Content -LiteralPath $Path) {
     if ($Target -and $line.Contains('BR_LAYOUT ')) {
       if ($stats.layout -or $line -cnotmatch 'BR_LAYOUT layers=(\d+) experts=(\d+) resident=(\d+) borrowed=(\d+) original=(\d+) moved=(\d+) target=(\d+)') {

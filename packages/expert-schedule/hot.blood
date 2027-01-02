@@ -1,0 +1,66 @@
+namespace expert_schedule
+
+// The caller passes only layers of the persistent bank in layer-major order.
+// 0 is an unselected expert, 1 a normal warm slot, 2 a preferred warm slot.
+// Policy 0 distributes the slots round-robin. Other policies reserve a share
+// by global frequency, then fill the dynamic remainder in reference order.
+@export("br_hot_plan")
+pub fn hot_plan(scores: [i32], width: u64, slots: u64, policy: i32, mut plan: [i32]) -> i32 {
+    if width == 0 || scores.len() == 0 || scores.len() % width != 0 ||
+        plan.len() != scores.len() || slots == 0 || slots > scores.len() ||
+        scores.len() > 1048576 { return 0 }
+    let count = match policy {
+        0 | 100 => slots,
+        25 => slots / 4,
+        50 => slots / 2,
+        75 => slots * 3 / 4,
+        _ => return 0,
+    }
+    if count == 0 { return 0 }
+    let layers = scores.len() / width
+    for i in 0..scores.len() {
+        if scores[i] < 0 { return 0 }
+        plan[i] = 0
+    }
+    for i in 0..count {
+        let start = if policy == 0 { (i % layers) * width } else { 0u64 }
+        let end = if policy == 0 { start + width } else { scores.len() }
+        let best = start
+        let peak = -1i32
+        for key in start..end {
+            if plan[key] == 0 && scores[key] > peak {
+                best = key
+                peak = scores[key]
+            }
+        }
+        if peak < 0 { return 0 }
+        plan[best] = 2
+    }
+    let remaining = slots - count
+    for key in 0..scores.len() {
+        if remaining == 0 { break }
+        if plan[key] == 0 {
+            plan[key] = 1
+            remaining -= 1
+        }
+    }
+    count.to_i32()
+}
+
+test "global frequency and layer balance break ties by expert id" {
+    let scores = [8i32, 7, 1, 1]
+    let plan = [0i32, 0, 0, 0]
+    assert hot_plan(scores[..], 2, 2, 100, mut plan[..]) == 2
+    assert plan[0] == 2 && plan[1] == 2 && plan[2] == 0
+    assert hot_plan(scores[..], 2, 2, 0, mut plan[..]) == 2
+    assert plan[0] == 2 && plan[1] == 0 && plan[2] == 2 && plan[3] == 0
+}
+
+test "hybrid fills from the front and rejects invalid geometry" {
+    let scores = [1i32, 1, 7, 8]
+    let plan = [0i32, 0, 0, 0]
+    assert hot_plan(scores[..], 2, 2, 50, mut plan[..]) == 1
+    assert plan[0] == 1 && plan[3] == 2
+    assert hot_plan(scores[..], 3, 2, 50, mut plan[..]) == 0
+    assert hot_plan(scores[..], 2, 5, 100, mut plan[..]) == 0
+}

@@ -31,3 +31,9 @@ The pinned engine already has an expert trace. [Enabling it disables in-graph lo
 ## Evidence to collect
 
 Alternate baseline and candidate order with identical prompts, model, decoding settings and cache budget. Compare output token hashes, prompt time, decode throughput and peak host and device memory. Record [layer and slot counts, bank fills, misses and uploaded MiB](https://github.com/sudoingX/llama.cpp/blob/8326b562193de2755c46e908ac4809fec089aa58/src/llama-moe-cache.cpp#L2971-L2991). A fill counts bank initialization. The counters split microbatches at eight tokens, so use separate phase timings to attribute a change to decode.
+
+## Results and next experiment
+
+In the January 2, 2027 trial at `df76658`, keeping 34 layers persistent increased recorded uploads from 3,437 to 3,652. Decode rose 0.88% in the direct-first run, inside the 1.59% sample spread. WSL started during the opposite order, so that comparison is excluded. Keeping 37 layers persistent produced 4,118 uploads and a 1.68% paired decode loss. All 24 measured output digests matched. Each server used 1,535 persistent and 632 borrowed slots.
+
+The [local frequency experiment](../../../packages/expert-schedule/README.md#local-frequency-profiles) keeps the reference layer split. It tests whether choosing individual experts for the persistent slots can reduce transfers on unseen chat and coding prompts. All three upstream designs inform the experiment. The only reused simulator code comes from the pinned llama.cpp revision.

@@ -27,9 +27,9 @@ def summarize(samples):
     return result | {"mtp_percent": 100 * sum(a for _, a in counts) / total if total else None}
 
 
-def gpu_summary(row, phase):
+def gpu_summary(row, phase, sample_count=3):
     points = [p for p in row["gpu_trace"] if p["phase"] == phase]
-    if {p["sample"] for p in points} != {1, 2, 3}:
+    if {p["sample"] for p in points} != set(range(1, sample_count + 1)):
         raise ValueError(f"Incomplete {phase} trace")
 
     def readings(key):
@@ -339,6 +339,19 @@ def select_trials(pairs):
     return "\n".join(lines)
 
 
+def load_report(path):
+    if (path.parent / "invalid").exists():
+        raise ValueError(f"Excluded interrupted measurement: {path.parent.name}")
+    status = path.parent.parent / "study.status"
+    if path.name == "pair.json" and status.is_file():
+        log = status.read_text(encoding="utf-8-sig")
+        # A previous Windows launcher wrote pair.json before checking WSL.
+        if ("WSL started during pair" in log and f"Start {path.parent.name}" in log
+                and f"{path.parent.name} clean and token parity matched" not in log):
+            raise ValueError(f"WSL interrupted {path.parent.name}")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
@@ -346,6 +359,6 @@ if __name__ == "__main__":
     mode.add_argument("--select", action="store_true", help="screen traced sweep pair.json files for a combined trial")
     mode.add_argument("--confirm", action="store_true", help="check two opposite-order pair.json files")
     args = parser.parse_args()
-    reports = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.reports]
+    reports = [load_report(path) for path in args.reports]
     action = select_trials if args.select else confirm if args.confirm else compare
     print(action(reports))
