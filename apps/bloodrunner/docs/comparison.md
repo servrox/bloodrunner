@@ -1,5 +1,23 @@
 # Controlled comparison protocol
 
+## RTX 4070 draft comparison
+
+On January 2, 2027, the fastest tested draft limit was **3**. The patched server reached the same speed when launched directly with that setting. This is a configuration gain on one synthetic prompt. The comparison found no repeatable throughput benefit from the supervisor itself.
+
+Each cell shows median decode tokens/s for the direct server followed by the supervised server. Both orders used independent launches, one warmup, and three measured completions per launch. The reference used draft 2 except in the matched replay.
+
+| Supervised draft limit | Direct first | Decode change | Supervised first | Decode change |
+|---|---:|---:|---:|---:|
+| 1 | 170.76 → 149.61 | −12.38% | 162.34 → 144.24 | −11.15% |
+| 2 (control) | 162.94 → 165.67 | +1.67% | 161.84 → 166.25 | +2.73% |
+| 3 | 168.83 → 225.03 | +33.29% | 164.62 → 220.19 | +33.76% |
+| 4 | 169.18 → 205.78 | +21.64% | 165.15 → 198.52 | +20.20% |
+| 3 (both engines) | 228.71 → 226.55 | −0.94% | 229.39 → 229.53 | +0.06% |
+
+With draft 3 against draft 2, median total request time fell by 11.96% and 10.02%. Time to first token changed by −0.46% and +1.44%. Both orders passed the 5% decode gate. Draft 3 had 100% acceptance on this particular repeated workload. Other prompts can change the best setting.
+
+All 60 measured completions had identical output token IDs. Each launch used the same Windows build, driver, model, 2,496 MiB cache, batch sizes and thread counts as the [December baseline](#first-rtx-4070-pair). The scripts at `5cfd83bf10c7f2c2e72d7517c561c2f566e97d5f` recorded the 2,048-token prompt and 128-token response in the 32,768-token window by digest. Median decode clocks were 2,820–2,835 MHz. No sampled decode power or thermal limit flag was active. This cannot explain the earlier low boundary readings.
+
 ## First RTX 4070 pair
 
 On December 29, 2026, the patched Windows server ran first, followed by the same binary under Bloodrunner. Both used the reference preset. Each median covers three requests after one warmup, with a repeated synthetic prompt of 2,048 tokens in a 32,768-token window and 128 generated tokens. All six output token sequences matched.
