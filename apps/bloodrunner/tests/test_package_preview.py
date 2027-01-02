@@ -14,6 +14,7 @@ FILES = (
     "probe.cmd",
     "scripts/start-windows.ps1",
     "scripts/engine.ps1",
+    "scripts/expert-profile.ps1",
     "tests/check-chat.ps1",
     "tests/live-smoke.ps1",
     "tests/native-lifecycle.ps1",

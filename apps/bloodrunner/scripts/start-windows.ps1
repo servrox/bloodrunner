@@ -7,10 +7,18 @@ param(
   [ValidateRange(1,3600)][int]$HoldSeconds = 600,
   [switch]$NoTimeout,
   [switch]$Draft3,
+  [string]$ExpertServer,
+  [string]$ExpertProfile,
+  [ValidateSet('auto','reference','frequency','layer-balanced','hybrid-25','hybrid-50','hybrid-75')]
+  [string]$ExpertPolicy='auto',
   [switch]$Smoke
 )
 $ErrorActionPreference = 'Stop'
 if ($Draft3 -and $Context -ne 32768) { throw 'Draft 3 requires -Context 32768.' }
+$experiment=$null
+if (($ExpertProfile -or $ExpertServer) -and $ExpertPolicy -ne 'reference' -and !$Draft3) {
+  throw 'The optional expert profile requires -Draft3'
+}
 # One Bloodrunner-managed inference run per Windows session. Never stop another owner's engine.
 $mutex = [Threading.Mutex]::new($false,'Local\BloodrunnerInferenceOwner')
 $owned = $false
@@ -51,11 +59,36 @@ try {
   Get-ChildItem Env: | Where-Object { $_.Name -match $tuningPattern -and $_.Name -ne 'PATH' } | ForEach-Object { Remove-Item -LiteralPath "Env:$($_.Name)" }
   $env:PATH="$cuda;$env:PATH"
   $kernels=Get-KernelSettings $files.vocab $Context
+  if ($Draft3 -and $ExpertPolicy -ne 'reference' -and ($ExpertServer -or $ExpertProfile)) {
+    . "$PSScriptRoot/expert-profile.ps1"
+    if ($ExpertServer -and (Test-Path -LiteralPath $ExpertServer -PathType Leaf)) {
+      $testExe=(Resolve-Path -LiteralPath $ExpertServer).Path
+      $lib=Join-Path (Split-Path $testExe) 'br_expert.dll'
+      if ((Split-Path -Leaf $testExe) -eq 'llama-server.exe' -and (Test-Path -LiteralPath $lib -PathType Leaf)) {
+        $testFiles=$files.Clone()
+        $testFiles.exe=$testExe
+        $identity=Get-HotIdentity $testFiles $Bloodrunner $lib $kernels $Context $cache
+        $experiment=Read-ExpertProfile $ExpertProfile $identity $ExpertPolicy
+      }
+    }
+    if ($experiment) {
+      $exe=$testExe
+      $kernels.LLAMA_KOPT_BR_EXPERT='profile'
+      $kernels.LLAMA_KOPT_BR_PROFILE=Join-Path $RunRoot 'priorities.txt'
+      [IO.File]::WriteAllText($kernels.LLAMA_KOPT_BR_PROFILE,$experiment.payload,[Text.Encoding]::ASCII)
+    } else {Write-Warning 'No matching expert configuration. Using the reference server.'}
+  }
   foreach($switch in $kernels.GetEnumerator()){[Environment]::SetEnvironmentVariable($switch.Key,[string]$switch.Value,'Process')}
   for($attempt=1;$attempt -le 3;$attempt++){
     if(Test-Path -LiteralPath $stop){return}
     $free=Ensure-FreeGpu
     $cache=[Math]::Min($cache,(Cache-For $free))
+    if ($experiment -and $cache -ne $identity.cache) {
+      Write-Warning 'Cache allocation changed. Using the reference server.'
+      $exe=$files.exe
+      $experiment=$null
+      Remove-Item Env:LLAMA_KOPT_BR_PROFILE,Env:LLAMA_KOPT_BR_EXPERT -ErrorAction SilentlyContinue
+    }
     $stdout=Join-Path $RunRoot "attempt-$attempt.out"
     $stderr=Join-Path $RunRoot "attempt-$attempt.err"
     $argv=@('serve',$exe,$weights,(Split-Path -Parent $exe),$curl,$stop,$Context,$cache,$ReadySeconds,$HoldSeconds)
@@ -75,6 +108,11 @@ try {
           $listener=Get-NetTCPConnection -LocalPort $port -State Listen | Select-Object -First 1
           if($listener.OwningProcess -ne $childPid -or (Get-Process -Id $childPid).Path -ne $exe){throw 'Unexpected listener/child identity'}
           Write-Output "READY http://127.0.0.1:$port/v1 PID=$childPid MODEL=qwen4-35b-a3b-uncensored CTX=$effective ; stop file: $stop"
+          if ($experiment) {
+            if (Select-String -Quiet -LiteralPath $stderr -SimpleMatch "BR_HOT policy=$($experiment.mode) ") {
+              Write-Output "Active expert policy $($experiment.name)"
+            } else { Write-Warning 'Expert ranking inactive. Reference warmup used.' }
+          }
           $ready=$true
           if($Smoke){
             & (Join-Path $PSScriptRoot '..\tests\live-smoke.ps1') -Port $port -ExpectedPid $childPid -Context $Context -RunRoot $RunRoot

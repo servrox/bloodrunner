@@ -27,9 +27,9 @@ def summarize(samples):
     return result | {"mtp_percent": 100 * sum(a for _, a in counts) / total if total else None}
 
 
-def gpu_summary(row, phase):
+def gpu_summary(row, phase, sample_count=3):
     points = [p for p in row["gpu_trace"] if p["phase"] == phase]
-    if {p["sample"] for p in points} != {1, 2, 3}:
+    if {p["sample"] for p in points} != set(range(1, sample_count + 1)):
         raise ValueError(f"Incomplete {phase} trace")
 
     def readings(key):
@@ -112,8 +112,73 @@ def compare(rows):
             delta = -delta
         lines.append(f"- {key} {delta:+.2f}%")
     lines.extend(gpu_lines(rows))
+    lines.extend(expert_lines(rows))
     lines.extend(["", "One pair is exploratory. Repeat in reverse order before drawing conclusions."])
     return "\n".join(lines)
+
+
+def placement_lines(rows):
+    by_name = {r["candidate"]: r["launch"]["expert"] for r in rows}
+    a, b = by_name["patched"], by_name["bloodrunner"]
+    if "layout" not in a and "layout" not in b and b.get("mode") != "placement":
+        return []
+    if b["mode"] != "placement" or b["single"] or a["split"] != b["split"] or a["layer_tokens"] != b["layer_tokens"]:
+        raise ValueError("Placement needs matching split calls and token coverage")
+    for item in (a, b):
+        layout = item.get("layout", {})
+        for key in ("layers", "experts", "resident", "borrowed", "original", "moved", "target"):
+            n = layout.get(key)
+            if type(n) is not int or n < (0 if key == "target" else 1):
+                raise ValueError("Missing or invalid layout")
+        if (layout["resident"] > (layout["layers"] - layout["moved"]) * layout["experts"]
+                or layout["borrowed"] > layout["moved"] * layout["experts"]):
+            raise ValueError("Placement lost capacity")
+    left, right = a["layout"], b["layout"]
+    if any(left[k] != right[k] for k in ("layers", "experts", "resident", "borrowed", "original")):
+        raise ValueError("Different cache capacity or base split")
+    if (left["target"] or left["moved"] != left["original"] or not 1 <= right["target"] <= right["experts"]
+            or right["moved"] >= left["moved"]):
+        raise ValueError("Inactive or unexpected placement")
+    expected = max(1 + (right["borrowed"] - 1) // right["experts"],
+                   right["layers"] - right["resident"] // right["target"])
+    if right["moved"] != expected:
+        raise ValueError("Placement disagrees with requested target")
+    return [f"- Borrowed layers {left['moved']} → {right['moved']} with {left['resident']} persistent and "
+            f"{left['borrowed']} borrowed slots. Target {right['target']} slots per persistent layer."]
+
+
+def expert_lines(rows):
+    if not any("expert" in row.get("launch", {}) for row in rows):
+        return []
+    if len(rows) != 2 or not all(row.get("gpu_trace") and row["launch"].get("replay") for row in rows):
+        raise ValueError("Expert experiment requires a traced replay")
+    if rows[0]["launch"]["profile"] != rows[1]["launch"]["profile"]:
+        raise ValueError("Expert profiles differ")
+    lines = ["", "Expert counters at completed cache downloads (including warmup, excluding unreported tail)"]
+    hashes = set()
+    for row in rows:
+        expert = row["launch"].get("expert", {})
+        direct = row["candidate"] == "patched"
+        if expert.get("mode") not in (("observe",) if direct else ("adaptive", "placement")):
+            raise ValueError("Missing or incorrect expert mode")
+        digest = expert.get("library_sha256")
+        if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest):
+            raise ValueError("Invalid expert library digest")
+        hashes.add(digest)
+        for key in ("single", "split", "hits", "uploads", "bytes", "layer_tokens"):
+            if type(expert.get(key)) is not int or expert[key] < 0:
+                raise ValueError("Invalid expert counters")
+        if (not expert["layer_tokens"] or not expert["hits"] + expert["uploads"]
+                or not expert["single"] + expert["split"] or (direct and expert["single"])
+                or bool(expert["uploads"]) != bool(expert["bytes"])):
+            raise ValueError("Inconsistent expert counters")
+        lines.append(f"- {expert['mode']}: {expert['single']} single, {expert['split']} split layer calls, "
+                     f"{expert['hits']} hits, {expert['uploads']} uploads ({expert['bytes'] / 2**20:.2f} MiB)")
+        if expert["mode"] == "adaptive" and not expert["single"]:
+            lines.append("- No single-pass execution observed. Cannot attribute a gain to scheduling.")
+    if len(hashes) != 1:
+        raise ValueError("Different expert libraries")
+    return lines + placement_lines(rows)
 
 
 def identity(row):
@@ -121,7 +186,8 @@ def identity(row):
     return (row["revision"], row["engine_sha256"], row["context"], row["prompt_tokens"],
             row["input_sha256"], row["output_tokens"], row["samples"][0]["output_sha256"],
             row["seed"], row["snapshots"][0]["gpu"], row["snapshots"][0]["driver"],
-            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"])
+            tuple(info["shards"]), info["vocab_sha256"], info["kernels"], info["supervisor_sha256"],
+            info.get("expert", {}).get("library_sha256"))
 
 
 def check_pairs(pairs):
@@ -174,6 +240,7 @@ def check_pairs(pairs):
         if abs(ratio - 1) * 100 <= max(spreads):
             line += " (within sample spread)"
         lines.append(line)
+        lines.extend(expert_lines(pair))
     if len(identities) != 1:
         raise ValueError("Different workload, output, build or hardware")
     if len(pairs) == 1:
@@ -182,6 +249,9 @@ def check_pairs(pairs):
         if pairs[0][0]["candidate"] == pairs[1][0]["candidate"]:
             raise ValueError("Reverse the launch order")
         for left, right in zip(pairs[0], reversed(pairs[1])):
+            for field in ("mode", "layout"):
+                if left["launch"].get("expert", {}).get(field) != right["launch"].get("expert", {}).get(field):
+                    raise ValueError(f"Different expert {field} across repetitions")
             for field in ("profile", "preset", "replay"):
                 if left["launch"][field] != right["launch"][field]:
                     raise ValueError(f"Different {field} across repetitions")
@@ -269,6 +339,19 @@ def select_trials(pairs):
     return "\n".join(lines)
 
 
+def load_report(path):
+    if (path.parent / "invalid").exists():
+        raise ValueError(f"Excluded interrupted measurement: {path.parent.name}")
+    status = path.parent.parent / "study.status"
+    if path.name == "pair.json" and status.is_file():
+        log = status.read_text(encoding="utf-8-sig")
+        # A previous Windows launcher wrote pair.json before checking WSL.
+        if ("WSL started during pair" in log and f"Start {path.parent.name}" in log
+                and f"{path.parent.name} clean and token parity matched" not in log):
+            raise ValueError(f"WSL interrupted {path.parent.name}")
+    return json.loads(path.read_text(encoding="utf-8-sig"))
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", type=Path, nargs="+")
@@ -276,6 +359,6 @@ if __name__ == "__main__":
     mode.add_argument("--select", action="store_true", help="screen traced sweep pair.json files for a combined trial")
     mode.add_argument("--confirm", action="store_true", help="check two opposite-order pair.json files")
     args = parser.parse_args()
-    reports = [json.loads(path.read_text(encoding="utf-8-sig")) for path in args.reports]
+    reports = [load_report(path) for path in args.reports]
     action = select_trials if args.select else confirm if args.confirm else compare
     print(action(reports))

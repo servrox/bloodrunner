@@ -1,0 +1,5 @@
+Package {
+    name: "expert_schedule",
+    version: "0.0.1",
+    ffi: Ffi { symbols: ["br_expert_passes", "br_borrow_layers", "br_hot_plan"] }
+}

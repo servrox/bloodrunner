@@ -10,6 +10,9 @@ param(
   [Parameter(Mandatory,ParameterSetName='Timed')][DateTimeOffset]$IdleUntil,
   [Parameter(Mandatory,ParameterSetName='Unlimited')][switch]$NoTimeout,
   [switch]$GpuTrace,
+  [switch]$ExpertSuite,
+  [switch]$RequireWslOffline,
+  [string]$TracePath,
   [ValidateSet(2048,32000,64000,256000)][int]$Depth=2048
 )
 $ErrorActionPreference='Stop'
@@ -22,6 +25,7 @@ function Remaining {
   [int][math]::Floor($left)
 }
 function Assert-Owner {
+  if ($RequireWslOffline -and (Get-Process vmmemWSL -ErrorAction SilentlyContinue)) {throw 'WSL active during measurement'}
   if (Get-Process llama-server,strata-poly -ErrorAction SilentlyContinue | Where-Object Id -ne $ExpectedPid) { throw "Concurrent engine detected" }
   $listeners = @(Get-NetTCPConnection -LocalPort $Port -State Listen)
   if ($listeners.Count -ne 1 -or $listeners[0].LocalAddress -ne '127.0.0.1' -or
@@ -57,6 +61,11 @@ try {
   $props = $client.GetStringAsync('/props',$limit.Token).GetAwaiter().GetResult() | ConvertFrom-Json
   if ($models.data[0].id -cne 'qwen4-35b-a3b-uncensored' -or $props.default_generation_settings.n_ctx -ne $Context) {
     throw 'Model or context mismatch'
+  }
+  if ($ExpertSuite) {
+    . "$PSScriptRoot/expert-workload.ps1"
+    Measure-ExpertCases
+    return
   }
   $content = @{content=('Describe how a compiler schedules independent operations. ' * 512);add_special=$false} | ConvertTo-Json
   $body = [Net.Http.StringContent]::new($content,[Text.Encoding]::UTF8,'application/json')

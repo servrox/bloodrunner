@@ -1,0 +1,58 @@
+namespace expert_schedule
+
+// The previous device interval counts tokens across all layers in this cache group.
+// Try one pass when the next layer is expected to need at most one expert upload.
+// Division keeps the prediction bounded even for long-lived server counters.
+@export("br_expert_passes")
+pub fn passes(tokens: i64, experts: i64, layer_tokens: i64, uploads: i64) -> i32 {
+    if experts != 8i64 || tokens < 1i64 || tokens > 4i64 { return 2 }
+    if layer_tokens < tokens || uploads < 0i64 { return 2 }
+    if uploads <= layer_tokens / tokens { 1 } else { 2 }
+}
+
+test "cold caches and unsupported graph shapes keep overlapping transfers" {
+    assert passes(4, 8, 0, 0) == 2
+    assert passes(4, 8, 3, 0) == 2
+    assert passes(4, 8, 100, -1) == 2
+    assert passes(0, 8, 100, 0) == 2
+    assert passes(5, 8, 100, 0) == 2
+    assert passes(4, 16, 100, 0) == 2
+}
+
+test "a warm group can wait for fills and compute all experts once" {
+    assert passes(4, 8, 128, 0) == 1
+    assert passes(4, 8, 128, 32) == 1
+    assert passes(4, 8, 127, 32) == 2
+    assert passes(1, 8, 127, 32) == 1
+    assert passes(4, 8, 9223372036854775807, 9223372036854775807) == 2
+}
+
+// Prefill overwrites the borrowed banks. Keep more layers in persistent
+// memory, but leave enough layers in each bank to use every existing slot.
+// The target sizes a group. It does not impose a quota on individual layers.
+@export("br_borrow_layers")
+pub fn borrow_layers(layers: i32, experts: i32, resident: i32, borrowed: i32, original: i32, target: i32) -> i32 {
+    if layers < 2 || experts < 1 || resident < 1 || borrowed < 1 ||
+        original < 1 || original >= layers || target < 1 || target > experts { return 0 }
+    let minimum = 1 + (borrowed - 1) / experts
+    if minimum > original || 1 + (resident - 1) / experts > layers - original { return 0 }
+    let required = layers - resident / target
+    if required >= original { return original }
+    if required < minimum { minimum } else { required }
+}
+
+test "retain extra layers without shrinking borrowed capacity" {
+    assert borrow_layers(40, 256, 1535, 632, 12, 44) == 6
+    assert borrow_layers(40, 256, 1535, 632, 12, 40) == 3
+    assert borrow_layers(40, 256, 1535, 632, 12, 64) == 12
+    assert borrow_layers(40, 256, 1535, 512, 12, 1) == 2
+    assert borrow_layers(40, 256, 1535, 513, 12, 1) == 3
+}
+
+test "invalid placement inputs request fallback" {
+    assert borrow_layers(40, 256, 1535, 632, 12, 0) == 0
+    assert borrow_layers(40, 256, 1535, 632, 12, 257) == 0
+    assert borrow_layers(40, 256, 1535, 632, 2, 44) == 0
+    assert borrow_layers(40, 256, 1535, 632, 39, 44) == 0
+    assert borrow_layers(40, 0, 1535, 632, 12, 44) == 0
+}

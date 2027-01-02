@@ -19,3 +19,7 @@ weights/
 results/
 .local/
 packages/llama-cpp-patched/source/
+*.mct
+priorities.txt
+profile.json
+simulation.json
