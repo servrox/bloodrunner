@@ -141,7 +141,7 @@ Use the geometric mean of the per-order ratios of supervised to direct median de
 
 ### Test the Blood expert scheduler
 
-The [optional graph experiment](../../../packages/expert-schedule/README.md) keeps the CUDA kernels and tuning fixed. Both arms use a separate relinked server. Its direct mode observes cache transfers with the original schedule. The supervised mode lets Blood select one or two expert passes when the graph is built. The experiment records the DLL digest and actual schedule counts. The original executable and launch defaults remain unchanged.
+The [optional graph experiment](../../../packages/expert-schedule/README.md) keeps the CUDA kernels and tuning fixed. Both arms use a separate relinked server. Its direct mode observes cache transfers with the original schedule. The supervised mode lets Blood select one or two expert passes when the graph is built. The experiment records the DLL digest and actual schedule counts. The original executable and launch defaults remain unchanged. The separate [placement trial](expert-placement.md) changes the split between persistent and temporary cache groups while keeping both expert passes.
 
 ## Short-context tuning series
 

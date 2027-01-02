@@ -140,13 +140,22 @@ function Save-PairReport($Reports,$Root) {
 
 # Read only the counters returned by the existing cache downloads. An abrupt
 # server stop can leave the last device interval unreported.
-function Get-ExpertEvidence($Path, $Mode, $LibraryHash) {
+function Get-ExpertEvidence($Path, $Mode, $LibraryHash, [int]$Target=0) {
   $stats=[ordered]@{
     mode=$Mode;library_sha256=$LibraryHash
     layer_tokens=0L;hits=0L;uploads=0L;bytes=0L;single=0L;split=0L
   }
-  $pattern='BR_EXPERT mode=(observe|adaptive) layers=\d+ tokens=(\d+) hits=(\d+) uploads=(\d+) bytes=(\d+) single=(\d+) split=(\d+)'
+  $pattern='BR_EXPERT mode=(observe|adaptive|placement) layers=\d+ tokens=(\d+) hits=(\d+) uploads=(\d+) bytes=(\d+) single=(\d+) split=(\d+)'
   foreach ($line in Get-Content -LiteralPath $Path) {
+    if ($Target -and $line.Contains('BR_LAYOUT ')) {
+      if ($stats.layout -or $line -cnotmatch 'BR_LAYOUT layers=(\d+) experts=(\d+) resident=(\d+) borrowed=(\d+) original=(\d+) moved=(\d+) target=(\d+)') {
+        throw 'Ambiguous or invalid placement evidence'
+      }
+      $stats.layout=[ordered]@{
+        layers=[int]$Matches[1];experts=[int]$Matches[2];resident=[int]$Matches[3];borrowed=[int]$Matches[4]
+        original=[int]$Matches[5];moved=[int]$Matches[6];target=[int]$Matches[7]
+      }
+    }
     if (!$line.Contains('BR_EXPERT ')) { continue }
     if ($line -cnotmatch $pattern -or $Matches[1] -cne $Mode) { throw 'Invalid expert telemetry or policy fallback' }
     $stats.layer_tokens+=[long]$Matches[2]
@@ -158,6 +167,13 @@ function Get-ExpertEvidence($Path, $Mode, $LibraryHash) {
   }
   if (!$stats.layer_tokens -or !($stats.single+$stats.split) -or ($Mode -eq 'observe' -and $stats.single)) {
     throw 'Missing or inconsistent expert execution evidence'
+  }
+  if ($Target) {
+    $l=$stats.layout
+    if (!$l -or $stats.single -or ($Mode -eq 'observe' -and ($l.target -or $l.moved -ne $l.original)) -or
+        ($Mode -eq 'placement' -and ($l.target -ne $Target -or $l.moved -ge $l.original))) {
+      throw 'Missing or inactive placement'
+    }
   }
   $stats
 }

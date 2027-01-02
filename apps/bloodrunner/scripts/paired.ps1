@@ -17,6 +17,7 @@ param(
   [ValidateSet(1024,2048,4096)][int]$Batch=2048,
   [ValidateSet(4,8,12)][int]$Threads=4,
   [string]$ExpertServer,
+  [ValidateRange(1,256)][int]$ResidentSlotsPerLayer,
   [switch]$GpuTrace,
   [switch]$Reverse,
   [switch]$Replay
@@ -37,6 +38,7 @@ function Assert-Available {
   if ($ram -lt 32768) { throw 'Insufficient available RAM for a clean comparison' }
   $free
 }
+if ($ResidentSlotsPerLayer -and !$ExpertServer) { throw 'Placement requires -ExpertServer' }
 if ($ExpertServer -and (!$Replay -or !$GpuTrace -or $Preset -ne 'adaptive-mtp' -or $Draft -ne 3)) {
   throw 'Expert scheduling requires -Replay -GpuTrace -Preset adaptive-mtp -Draft 3'
 }
@@ -86,7 +88,12 @@ try {
     Write-Host "Starting $candidate ($mode), cache $($profile.cache) MiB"
     if ($ExpertServer) {
       # Keep the treatment separate from the common kernel settings in the report.
-      $kernels.LLAMA_KOPT_BR_EXPERT=if ($candidate -eq 'patched') { 'observe' } else { 'adaptive' }
+      $kernels.Remove('LLAMA_KOPT_BR_RESIDENT_SLOTS')
+      $kernels.LLAMA_KOPT_BR_EXPERT=if ($candidate -eq 'patched') { 'observe' }
+        elseif ($ResidentSlotsPerLayer) {
+          $kernels.LLAMA_KOPT_BR_RESIDENT_SLOTS=$ResidentSlotsPerLayer
+          'placement'
+        } else { 'adaptive' }
       if ((Get-FileHash -LiteralPath $library).Hash -ne $libraryHash) { throw 'Expert library changed' }
     }
     $exitCode=Invoke-OwnedEngine $candidate $profile $dir {
@@ -102,7 +109,7 @@ try {
     }
     if ($ExpertServer) {
       if ((Get-FileHash -LiteralPath $library).Hash -ne $libraryHash) { throw 'Expert library changed' }
-      $report.launch.expert=Get-ExpertEvidence "$dir/stderr.log" $kernels.LLAMA_KOPT_BR_EXPERT $libraryHash
+      $report.launch.expert=Get-ExpertEvidence "$dir/stderr.log" $kernels.LLAMA_KOPT_BR_EXPERT $libraryHash $ResidentSlotsPerLayer
     }
     $reports+=$report
     $report | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$dir/result.json"

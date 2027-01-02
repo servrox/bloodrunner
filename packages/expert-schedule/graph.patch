@@ -5,20 +5,21 @@
 +#include "br_expert.h"
 
  #include "llama-ext.h"
-@@ -1008,4 +1009,12 @@
+@@ -1008,4 +1009,13 @@
 
  struct llama_moe_cache::impl {
 +    // Opt in only on the experimental server. Both arms collect the same device counters.
-+    enum class schedule { off, observe, adaptive };
++    enum class schedule { off, observe, adaptive, placement };
 +    const schedule policy = [] {
 +        const char * mode = getenv("LLAMA_KOPT_BR_EXPERT");
 +        if (mode && strcmp(mode, "observe") == 0)  return schedule::observe;
 +        if (mode && strcmp(mode, "adaptive") == 0) return schedule::adaptive;
++        if (mode && strcmp(mode, "placement") == 0) return schedule::placement;
 +        return schedule::off;
 +    }();
      // the group that a device caches in its compute buffer
      struct borrowed {
-@@ -1068,4 +1077,8 @@
+@@ -1068,4 +1078,8 @@
              bool    dev_newer  = false; // the graphs since the last download may have changed the cache on the device
              int64_t counts[2]  = {};    // hits and misses of the device at the last download
 +            int64_t layer_tokens = 0;
@@ -27,7 +28,7 @@
 +            int64_t split = 0;
          } dev;
      };
-@@ -2195,4 +2208,11 @@
+@@ -2195,4 +2209,11 @@
          std::vector<int32_t> map(ggml_nelements(g.dev.map));
          std::vector<int32_t> lists(ggml_nelements(g.dev.lru));
 +        // The device already returns the per-layer token clocks and miss counts here.
@@ -39,7 +40,7 @@
 +        }
          int64_t counts[2];
          ggml_backend_tensor_get(g.dev.map,      map.data(),          0, ggml_nbytes(g.dev.map));
-@@ -2245,4 +2265,18 @@
+@@ -2245,4 +2266,19 @@
          stats_small.cpu    += n_cpu;
 
 +        if (policy != schedule::off) {
@@ -50,7 +51,8 @@
 +            g.dev.layer_tokens = current - previous;
 +            g.dev.uploads = counts[1] - g.dev.counts[1];
 +            LLAMA_LOG_INFO("BR_EXPERT mode=%s layers=%zu tokens=%lld hits=%lld uploads=%lld bytes=%zu single=%lld split=%lld\n",
-+                policy == schedule::adaptive ? "adaptive" : "observe", g.layers.size(),
++                policy == schedule::placement ? "placement" : policy == schedule::adaptive ? "adaptive" : "observe",
++                g.layers.size(),
 +                (long long) g.dev.layer_tokens, (long long) (counts[0] - g.dev.counts[0]),
 +                (long long) g.dev.uploads, g.dev.uploads*expert_bytes, (long long) g.dev.single, (long long) g.dev.split);
 +            g.dev.single = g.dev.split = 0;
@@ -58,7 +60,7 @@
 +
          g.dev.counts[0] = counts[0];
          g.dev.counts[1] = counts[1];
-@@ -2257,5 +2291,9 @@
+@@ -2257,5 +2293,9 @@
              GGML_UNUSED(ubatch);
              if (in_graph) {
 -                cache->upload(cache->groups[ig]);
@@ -69,13 +71,50 @@
 +                if (passes == 2) group.dev.split++;
              } else {
                  cache->download(cache->groups[ig]);
-@@ -2275,4 +2313,5 @@
+@@ -2275,4 +2315,5 @@
          int32_t ig;
          bool in_graph;
 +        int passes = 0;
          bool spare = false; // host_threads_spare when the graph was built
      };
-@@ -3056,8 +3095,9 @@
+@@ -2680,5 +2721,5 @@
+         }
+         const int32_t n_fit  = (int32_t) std::clamp<int64_t>((int64_t) (size/slot_bytes) - n_zero - 1, 0, (int64_t) n_layers*n_expert);
+-        const int32_t n_move = std::min<int32_t>(n_layers - n_keep, (int32_t) std::lround((double) n_layers*n_fit/(gs.n_slots + n_fit)));
++        int32_t n_move = std::min<int32_t>(n_layers - n_keep, (int32_t) std::lround((double) n_layers*n_fit/(gs.n_slots + n_fit)));
+         // with fewer slots, the small ubatches that the source serves would run the moved layers from the host experts
+         const int32_t n_min  = (int32_t) std::max<int64_t>(n_expert_used, std::min<int64_t>({ (int64_t) borrow_n_tokens*n_expert_used, n_expert, gs.n_slots }));
+@@ -2690,8 +2731,29 @@
+             return;
+         }
++        // Preserve the exact slot count and the upstream split as fallback.
++        const int32_t original = n_move;
+         const int32_t n_slots = std::min(n_fit, n_move*n_expert);
++        int target = 0;
++        if (policy == schedule::placement) {
++            const char * value = getenv("LLAMA_KOPT_BR_RESIDENT_SLOTS");
++            if (value && strlen(value) <= 3 && strspn(value, "0123456789") == strlen(value)) {
++                target = atoi(value);
++            }
++            const int32_t proposal = br_borrow_layers(n_layers, n_expert, gs.n_slots, n_slots, original, target);
++            if (blood_last_trap_code() == 0 && n_zero == 0 && proposal > 0 && proposal <= original &&
++                    int64_t(proposal)*n_expert >= n_slots) {
++                n_move = proposal;
++            } else {
++                LLAMA_LOG_WARN("BR_EXPERT fallback to original placement\n");
++            }
++        }
+         devices[id].borrow.n_bytes = n_slots*slot_bytes;
+         if (plan_only) {
+             return;
++        }
++
++        if (policy == schedule::placement || policy == schedule::observe) {
++            LLAMA_LOG_INFO("BR_LAYOUT layers=%d experts=%d resident=%d borrowed=%d original=%d moved=%d target=%d\n",
++                n_layers, n_expert, gs.n_slots, n_slots, original, n_move, target);
+         }
+
+@@ -3056,8 +3118,9 @@
      const int32_t ig = il >= 0 && il < (int32_t) pimpl->layers.size() ? pimpl->layers[il].ig : -1;
      const bool in_graph = ig >= 0 && pimpl->lookup_in_graph(g, ig);
 +    impl::input * cache_input = nullptr;
@@ -86,7 +125,7 @@
 +        cache_input = static_cast<impl::input *>(g.res->add_input(std::move(input)));
      }
 
-@@ -3138,5 +3178,17 @@
+@@ -3138,5 +3201,17 @@
          // the rows of the experts that a pass skips must be zero: a bias would make them count for the input scale of the down projection,
          // and a LoRA adds its delta for all the selected experts
 -        const bool two_pass = !layer.biases && g.loras->empty();

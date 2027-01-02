@@ -85,3 +85,15 @@ foreach ($invalid in 'unrelated', 'BR_EXPERT fallback', $line.Replace('adaptive'
   catch { if ($_.Exception.Message -notmatch 'Invalid expert telemetry|Missing or inconsistent expert') { throw } }
 }
 'Expert telemetry PASS'
+
+$layout='I BR_LAYOUT layers=40 experts=256 resident=1535 borrowed=632 original=12 moved=6 target=44'
+$counts=$line.Replace('adaptive','placement').Replace('single=24','single=0')
+@($layout,$counts) | Set-Content -LiteralPath $log
+$placed=Get-ExpertEvidence $log placement test 44
+if ($placed.layout.moved -ne 6 -or $placed.layout.borrowed -ne 632) { throw 'Bad placement counters' }
+foreach ($wrong in '', $layout.Replace('moved=6','moved=12'), $layout.Replace('target=44','target=40')) {
+  @($wrong,$counts) | Set-Content -LiteralPath $log
+  try { Get-ExpertEvidence $log placement test 44; throw 'Inactive placement accepted' }
+  catch { if ($_.Exception.Message -ne 'Missing or inactive placement') { throw } }
+}
+'Placement telemetry PASS'

@@ -17,3 +17,22 @@ for tokens in range(1, 5):
             if trap or result != expected:
                 raise AssertionError((tokens, history, misses, result, expected, trap))
 print("Expert schedule C ABI passed")
+
+borrow = lib.br_borrow_layers
+borrow.argtypes = [ctypes.c_int32] * 6
+borrow.restype = ctypes.c_int32
+for experts in (8, 64, 256):
+    for original in range(1, 16):
+        for slots in (1, experts, experts + 1, original * experts):
+            for target in range(1, experts + 1):
+                resident = (40 - original) * (experts // 2)
+                result = borrow(40, experts, resident, slots, original, target)
+                trap = lib.blood_last_trap_code()
+                # Independent search for the smallest legal borrowed group.
+                expected = next((n for n in range(1, original + 1)
+                                 if n * experts >= slots and (40 - n) * target <= resident), original)
+                if slots > original * experts:
+                    expected = 0
+                if trap or result != expected:
+                    raise AssertionError((experts, original, slots, target, result, expected, trap))
+print("Expert placement C ABI passed")

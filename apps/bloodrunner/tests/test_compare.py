@@ -153,6 +153,29 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Different workload"):
             confirm(pairs)
 
+    def test_placement_isolated_at_fixed_capacity(self):
+        pairs = self.trial("draft", 3, "adaptive-mtp")
+        for pair in pairs:
+            for row in pair:
+                direct = row["candidate"] == "patched"
+                row["launch"]["profile"]["draft"] = 3
+                row["launch"].update(replay=True, preset="adaptive-mtp", expert=dict(
+                    mode="observe" if direct else "placement", library_sha256="b"*64,
+                    layer_tokens=128, hits=192, uploads=4, bytes=6815744, single=0, split=64,
+                    layout=dict(layers=40, experts=256, resident=1535, borrowed=632, original=12,
+                                moved=12 if direct else 6, target=0 if direct else 44)))
+        self.assertIn("Borrowed layers 12 → 6", confirm(pairs))
+        for key, value in (("moved", 2), ("moved", 12), ("borrowed", 633), ("moved", 4), ("target", 0), ("target", 43)):
+            broken = deepcopy(pairs)
+            broken[0][1]["launch"]["expert"]["layout"][key] = value
+            with self.assertRaises(ValueError):
+                confirm(broken)
+        for key, value in (("layout", {}), ("single", 1), ("split", 63), ("layer_tokens", 64)):
+            broken = deepcopy(pairs)
+            broken[0][1]["launch"]["expert"][key] = value
+            with self.assertRaises(ValueError):
+                confirm(broken)
+
     def test_select_independent_winners_and_keep_defaults(self):
         draft = self.trial("draft", 3, "adaptive-mtp")
         better = self.trial("draft", 4, "adaptive-mtp", rate=22)

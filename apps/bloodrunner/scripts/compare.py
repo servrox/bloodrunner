@@ -117,6 +117,36 @@ def compare(rows):
     return "\n".join(lines)
 
 
+def placement_lines(rows):
+    by_name = {r["candidate"]: r["launch"]["expert"] for r in rows}
+    a, b = by_name["patched"], by_name["bloodrunner"]
+    if "layout" not in a and "layout" not in b and b.get("mode") != "placement":
+        return []
+    if b["mode"] != "placement" or b["single"] or a["split"] != b["split"] or a["layer_tokens"] != b["layer_tokens"]:
+        raise ValueError("Placement needs matching split calls and token coverage")
+    for item in (a, b):
+        layout = item.get("layout", {})
+        for key in ("layers", "experts", "resident", "borrowed", "original", "moved", "target"):
+            n = layout.get(key)
+            if type(n) is not int or n < (0 if key == "target" else 1):
+                raise ValueError("Missing or invalid layout")
+        if (layout["resident"] > (layout["layers"] - layout["moved"]) * layout["experts"]
+                or layout["borrowed"] > layout["moved"] * layout["experts"]):
+            raise ValueError("Placement lost capacity")
+    left, right = a["layout"], b["layout"]
+    if any(left[k] != right[k] for k in ("layers", "experts", "resident", "borrowed", "original")):
+        raise ValueError("Different cache capacity or base split")
+    if (left["target"] or left["moved"] != left["original"] or not 1 <= right["target"] <= right["experts"]
+            or right["moved"] >= left["moved"]):
+        raise ValueError("Inactive or unexpected placement")
+    expected = max(1 + (right["borrowed"] - 1) // right["experts"],
+                   right["layers"] - right["resident"] // right["target"])
+    if right["moved"] != expected:
+        raise ValueError("Placement disagrees with requested target")
+    return [f"- Borrowed layers {left['moved']} → {right['moved']} with {left['resident']} persistent and "
+            f"{left['borrowed']} borrowed slots. Target {right['target']} slots per persistent layer."]
+
+
 def expert_lines(rows):
     if not any("expert" in row.get("launch", {}) for row in rows):
         return []
@@ -129,7 +159,7 @@ def expert_lines(rows):
     for row in rows:
         expert = row["launch"].get("expert", {})
         direct = row["candidate"] == "patched"
-        if expert.get("mode") != ("observe" if direct else "adaptive"):
+        if expert.get("mode") not in (("observe",) if direct else ("adaptive", "placement")):
             raise ValueError("Missing or incorrect expert mode")
         digest = expert.get("library_sha256")
         if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdefABCDEF" for c in digest):
@@ -144,11 +174,11 @@ def expert_lines(rows):
             raise ValueError("Inconsistent expert counters")
         lines.append(f"- {expert['mode']}: {expert['single']} single, {expert['split']} split layer calls, "
                      f"{expert['hits']} hits, {expert['uploads']} uploads ({expert['bytes'] / 2**20:.2f} MiB)")
-        if not direct and not expert["single"]:
+        if expert["mode"] == "adaptive" and not expert["single"]:
             lines.append("- No single-pass execution observed. Cannot attribute a gain to scheduling.")
     if len(hashes) != 1:
         raise ValueError("Different expert libraries")
-    return lines
+    return lines + placement_lines(rows)
 
 
 def identity(row):
@@ -219,6 +249,9 @@ def check_pairs(pairs):
         if pairs[0][0]["candidate"] == pairs[1][0]["candidate"]:
             raise ValueError("Reverse the launch order")
         for left, right in zip(pairs[0], reversed(pairs[1])):
+            for field in ("mode", "layout"):
+                if left["launch"].get("expert", {}).get(field) != right["launch"].get("expert", {}).get(field):
+                    raise ValueError(f"Different expert {field} across repetitions")
             for field in ("profile", "preset", "replay"):
                 if left["launch"][field] != right["launch"][field]:
                     raise ValueError(f"Different {field} across repetitions")
