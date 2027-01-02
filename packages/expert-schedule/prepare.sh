@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Extract only the pinned translation unit. Never patch the reference installation.
+# Extract only the two pinned translation units. Never patch the reference installation.
 set -eu
 src=${1:?pass the upstream checkout}
 out=${2:?pass a fresh output directory}
@@ -9,7 +9,9 @@ test "$(git -C "$src" rev-parse HEAD)" = "$pin" || { echo "Wrong upstream revisi
 case "$(blood --version)" in "blood 0.0.25"*) ;; *) echo "Expected Blood 0.0.25" >&2; exit 1 ;; esac
 mkdir "$out"
 out=$(CDPATH= cd -- "$out" && pwd)
-mkdir "$out/src"
+mkdir -p "$out/src" "$out/tools/server"
+git -C "$src" show "$pin:tools/server/server-context.cpp" > "$out/tools/server/server-context.cpp"
+git -C "$out" apply --no-index "$root/stream-ids.patch"
 git -C "$src" show "$pin:src/llama-moe-cache.cpp" > "$out/src/llama-moe-cache.cpp"
 git -C "$out" apply --no-index "$root/graph.patch"
 git -C "$out" apply --no-index "$root/profile.patch"

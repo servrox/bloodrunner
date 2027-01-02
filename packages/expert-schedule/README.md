@@ -18,13 +18,13 @@ export XDG_CACHE_HOME="$(mktemp -d)"
 packages/expert-schedule/prepare.sh "$source_dir" "$stage"
 ~~~
 
-The script extracts the pinned source file from Git, applies the adapter in the new directory, then builds the Blood 0.0.25 DLL, import library and ABI header. In PowerShell 7.4 or newer with the x64 developer environment loaded, run the following from that directory. Use Windows paths for the same source, its build directory and the CUDA toolkit root.
+The script extracts the pinned cache and server context sources from Git, applies the adapters in the new directory, then builds the Blood 0.0.25 DLL, import library and ABI header. In PowerShell 7.4 or newer with the x64 developer environment loaded, run the following from that directory. Use Windows paths for the same source, its build directory and the CUDA toolkit root.
 
 ~~~powershell
 ./link.ps1 -Source $source -Build $build -Cuda $cuda
 ~~~
 
-The linker takes the adapted object before the original static archive. Keep `br_expert.dll` next to the new `llama-server.exe`. The two files are private test artifacts. Use the original executable for rollback.
+The linker takes the adapted objects before their original static archives. On both arms the [stream adapter](stream-ids.patch) retains pending token IDs across incomplete UTF-8 characters and emits any trailing IDs in the final event. The benchmark still requires exactly 128 IDs. Keep `br_expert.dll` next to the new `llama-server.exe`. The two files are private test artifacts. Use the original executable for rollback.
 
 ## Run a matched experiment
 

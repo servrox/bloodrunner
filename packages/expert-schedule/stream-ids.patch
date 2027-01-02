@@ -1,0 +1,30 @@
+--- a/tools/server/server-context.cpp
++++ b/tools/server/server-context.cpp
+@@ -2647,7 +2647,13 @@
+             res->is_begin = true;
+         } else {
+             res->content = slot.generated.substr(slot.n_sent_text - tkn.text_to_send.size(), tkn.text_to_send.size());
+-            res->tokens.assign(1, tkn.tok);
++            // process_token can defer an event until the UTF-8 sequence is complete.
++            // Transfer all pending IDs exactly once, including the deferred bytes.
++            if (!is_progress && slot.task->params.return_tokens && !slot.generated_tokens.empty()) {
++                res->tokens.swap(slot.generated_tokens);
++            } else {
++                res->tokens.assign(1, tkn.tok);
++            }
+         }
+
+         res->n_decoded             = slot.stats.n_gen;
+@@ -2698,10 +2704,10 @@
+             slot.debug_generated_text = slot.generated.text;
+         }
+
+-        // in stream mode, content and tokens are already in last partial chunk
++        // A token limit can leave pending IDs even when no more text can be sent.
+         if (slot.task->params.stream) {
+             res->content     = {};
+-            res->tokens      = llama_tokens{};
++            res->tokens      = std::move(slot.generated_tokens);
+         } else {
+             res->content     = std::move(slot.generated);
+             res->tokens      = std::move(slot.generated_tokens);

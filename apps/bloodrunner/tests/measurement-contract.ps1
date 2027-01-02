@@ -14,6 +14,13 @@ data: {"tokens":[42],"stop":false}
 data: {"stop":true,"truncated":false,"timings":{"prompt_n":3,"predicted_n":2,"prompt_per_second":100,"predicted_per_second":25,"draft_n":4,"draft_n_accepted":3}}
 '@
 $result = Parse-Sample $sample
+# UTF-8 fragments can defer IDs into the next complete event or the final event.
+foreach ($grouped in @(
+  $sample.Replace('[17]','[]').Replace('[42]','[17,42]'),
+  $sample.Replace('[42]','[]').Replace('{"stop":true','{"tokens":[42],"stop":true')
+)) {
+  if ((Parse-Sample $grouped).output_sha256 -ne $result.output_sha256) {throw 'Deferred IDs must stay ordered'}
+}
 $summary = Get-Summary @($result,$result,$result)
 if ($summary.mtp_percent -ne 75 -or $summary.decode_tps -ne 25 -or
     $result.output_sha256 -cne (Get-TokenDigest @(17,42)) -or (Get-Median @(5,9,2,1)) -ne 3.5) { throw 'Bad metrics' }

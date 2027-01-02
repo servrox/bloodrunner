@@ -29,7 +29,7 @@ function Read-Completion($Reader, $Clock, $Cancellation, [int]$InputCount, [int]
   $t = $final.timings
   if (!$final -or !$t -or $ids.Count -ne $OutputCount -or $t.prompt_n -ne $InputCount -or
       $t.predicted_n -ne $OutputCount -or $t.prompt_per_second -le 0 -or $t.predicted_per_second -le 0) {
-    throw 'Incomplete response, reused prompt or incorrect token counts'
+    throw "Invalid completion (final=$([bool]$final), IDs=$($ids.Count)/$OutputCount, predicted=$($t.predicted_n), prompt=$($t.prompt_n)/$InputCount, prefill=$($t.prompt_per_second), decode=$($t.predicted_per_second))"
   }
   if ($null -ne $t.draft_n -and ($null -eq $t.draft_n_accepted -or $t.draft_n_accepted -lt 0 -or
       $t.draft_n_accepted -gt $t.draft_n)) { throw 'Invalid speculative counts' }
